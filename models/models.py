@@ -1,6 +1,7 @@
 import uuid
 from dataclasses import dataclass, field
 from datetime import date
+from math import ceil
 
 
 @dataclass
@@ -18,6 +19,8 @@ class Book:
     local_cover_path: str = ""
     rating: int = 0
     google_id: str = ""
+    grid_row:int  = 0
+    grid_col:int = 0
 
     current_page: int = 0
 
@@ -26,7 +29,7 @@ class Book:
     @property
     def page_progress_percent(self) -> float:
         if self.page_count > 0:
-            return round((self.current_page / self.page_count) * 100, 1)
+            return ceil((self.current_page / self.page_count) * 100)
         return 0.0
 
 

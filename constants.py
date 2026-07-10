@@ -12,7 +12,7 @@ GENRE_MAPPING = {
 }
 
 PUBLISHER_MAPPING = {
-    "KSD": "Клуб Сімейного Дозвілля",
+    "Family Leisure Club": "Клуб Сімейного Дозвілля",
     "Yakaboo": "Yakaboo Publishing",
     "Old Lion": "Видавництво Старого Лева",
     "Folio": "Фоліо",
