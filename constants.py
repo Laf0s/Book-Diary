@@ -23,10 +23,3 @@ PUBLISHER_MAPPING = {
     "A-BA-BA-HA-LA-MA-HA": "А-БА-БА-ГА-ЛА-МА-ГА",
     "Nash Format": "Наш Формат"
 }
-
-GRID_START_X = 40
-GRID_START_Y = 52
-GRID_CELL_WIDTH = 140
-GRID_CELL_HEIGHT = 187
-GRID_MAX_ROWS = 4
-GRID_MAX_COLS = 7

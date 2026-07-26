@@ -1,12 +1,13 @@
+import copy
+
 from PyQt6.QtWidgets import (QMainWindow, QWidget, QLineEdit, QListWidget,
                              QLabel, QTabWidget, QStackedWidget,
                              QScrollArea, QTextEdit, QComboBox,
                              QGraphicsDropShadowEffect, QGridLayout, QFileDialog, QListWidgetItem,
-                             QVBoxLayout, QFrame, QHBoxLayout, QPushButton, QMenu)
-from PyQt6.QtGui import QFont, QColor, QIcon, QPixmap
+                             QVBoxLayout, QFrame, QHBoxLayout, QPushButton, QMenu, QSpinBox)
+from PyQt6.QtGui import QFont, QColor, QIcon, QPixmap, QPainter, QPainterPath
 from PyQt6.QtCore import QSize, QTimer, Qt, QEventLoop
 from views.cards import DraggableBookCard
-from constants import GRID_START_X, GRID_START_Y, GRID_CELL_WIDTH, GRID_CELL_HEIGHT
 from utils.utils import FileService
 
 BG_MAIN = "#0B1120"  # Глибокий темний фон додатка
@@ -16,20 +17,36 @@ TEXT_MAIN = "#F8FAFC"  # Головний білий текст
 TEXT_MUTED = "#94A3B8"  # Сірий приглушений текст
 ACCENT = "#3B82F6"  # Синій колір акцентів та кнопок
 ACCENT_HOVER = "#2563EB"  # Темніший синій для ефекту наведення миші
+DANGER = "#EF4444"   # Червоний (Видалити, Помилка)
+SUCCESS = "#10B981"  # Зелений (Збережено, Прочитано)
+WARNING = "#F59E0B"  # Помаранчевий (Імпорт, Оцінка)
+
+class BaseOverlay(QFrame):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.hide()
+        self.setStyleSheet("background-color: rgba(15, 23, 42, 180);")
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        parent = self.parent()
+        if parent is not None:
+            self.resize(parent.size())
 
 class ToastOverlay(QLabel):
     def __init__(self, parent):
         super().__init__(parent)
+        self.hide()
+        self.setStyleSheet("background-color: rgba(15, 23, 42, 180);")
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setWordWrap(True)
-        self.hide()
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self.hide)
 
     def show_message(self, text, msg_type="error", duration=3000):
         self.setText(text)
-        bg_color = "#ef4444" if msg_type == "error" else "#22c55e" if msg_type == "success" else "#3b82f6"
+        bg_color = DANGER if msg_type == "error" else SUCCESS if msg_type == "success" else "3b82f6"
         self.setStyleSheet(f"""
             QLabel {{
                 background-color: {bg_color}; color: white; padding: 12px 24px;
@@ -47,14 +64,12 @@ class ToastOverlay(QLabel):
         self.timer.start(duration)
 
 
-class ActionOverlay(QFrame):
+class ActionOverlay(BaseOverlay):
     def __init__(self, parent):
         super().__init__(parent)
         self.result = False
         if parent is not None:
             self.setFixedSize(parent.size())
-        self.setStyleSheet("background-color: rgba(0, 0, 0, 0.7);")
-        self.hide()
 
         self.card = QFrame(self)
         self.card.setStyleSheet("background-color: #1e293b; border-radius: 12px; border: 1px solid #334155;")
@@ -78,7 +93,7 @@ class ActionOverlay(QFrame):
         self.yes_btn = QPushButton("Підтвердити")
         self.yes_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.yes_btn.setStyleSheet(
-            f"background-color: #ef4444; color: white; padding: 10px; border-radius: 6px; font-weight: bold;")
+            f"background-color: {DANGER}; color: white; padding: 10px; border-radius: 6px; font-weight: bold;")
 
         btn_layout.addWidget(self.no_btn)
         btn_layout.addWidget(self.yes_btn)
@@ -112,13 +127,11 @@ class ActionOverlay(QFrame):
         return self.result
 
 
-class NotesOverlay(QFrame):
+class NotesOverlay(BaseOverlay):
     def __init__(self, parent):
         super().__init__(parent)
         if parent is not None:
             self.setFixedSize(parent.size())
-        self.setStyleSheet("background-color: rgba(0, 0, 0, 0.7);")
-        self.hide()
 
         card = QFrame(self)
         card.setStyleSheet(f"background-color: {BG_CARD}; border-radius: 12px; border: 1px solid #334155;")
@@ -162,6 +175,112 @@ class ShelfWidget(QWidget):
         super().__init__()
         self.window = window
         self.setAcceptDrops(True)
+        self.bg_pixmap = None
+        self.aspect_ratio = 1.0
+
+        self.current_shelf = None
+        self.current_books = []
+        self.show_stars = False
+        self.on_click_callback = None
+        self.book_cards = []
+
+    def set_shelf_data(self, shelf, books, show_stars, on_click_callback):
+        self.current_shelf = shelf
+        self.current_books = books
+        self.show_stars = show_stars
+        self.on_click_callback = on_click_callback
+        self._rebuild_cards()
+
+    def set_background(self, image_path: str):
+        if image_path:
+            self.bg_pixmap = QPixmap(image_path)
+            if not self.bg_pixmap.isNull():
+                self.aspect_ratio = self.bg_pixmap.height() / self.bg_pixmap.width()
+        else:
+            self.bg_pixmap = None
+            self.aspect_ratio = 1.0
+
+        self._update_dimensions()
+        self.update()
+
+    def _update_dimensions(self):
+        if self.bg_pixmap and not self.bg_pixmap.isNull() and self.width() > 0:
+            target_height = int(self.width() * self.aspect_ratio)
+            if self.height() != target_height:
+                self.setFixedHeight(target_height)
+        self._reposition_cards()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._update_dimensions()
+
+    def _rebuild_cards(self):
+        for card, _, _ in self.book_cards:
+            card.deleteLater()
+        self.book_cards.clear()
+
+        if not self.current_shelf:
+            return
+
+        for book in self.current_books:
+            if book.grid_row >= 0 and book.grid_col >= 0:
+                card = DraggableBookCard(
+                    book=book,
+                    show_stars=self.show_stars,
+                    card_width=self.current_shelf.card_width,
+                    card_height=self.current_shelf.card_height
+                )
+
+                callback = self.on_click_callback
+                if callable(callback):
+                    card.cover.clicked.connect(lambda bk=book, cb=callback: cb(bk))
+
+                card.setParent(self)
+                card.show()
+                self.book_cards.append((card, book.grid_row, book.grid_col))
+
+        self._reposition_cards()
+
+    def _reposition_cards(self):
+        if not self.current_shelf or not self.book_cards or self.width() == 0:
+            return
+
+        scale = self.width() / 1000.0
+
+        act_pad_left = int(self.current_shelf.padding_left * scale)
+        act_pad_top = int(self.current_shelf.padding_top * scale)
+        act_w = int(self.current_shelf.card_width * scale)
+        act_h = int(self.current_shelf.card_height * scale)
+        act_col_sp = int(self.current_shelf.col_spacing * scale)
+        act_row_sp = int(self.current_shelf.row_spacing * scale)
+
+        extra_h = 25 if self.show_stars else 0
+
+        for card, row, col in self.book_cards:
+            x = act_pad_left + col * (act_w + act_col_sp)
+            y = act_pad_top + row * (act_h + act_row_sp)
+
+            if hasattr(card, 'cover'):
+                card.cover.setFixedSize(act_w, act_h)
+
+            if card.layout() is not None:
+                card.layout().setAlignment(card.cover, Qt.AlignmentFlag.AlignTop)
+
+            card.setFixedSize(act_w, act_h + extra_h)
+
+            card.move(x, y)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        if self.bg_pixmap and not self.bg_pixmap.isNull():
+            scaled_pixmap = self.bg_pixmap.scaled(
+                self.width(), self.height(),
+                Qt.AspectRatioMode.IgnoreAspectRatio,
+                Qt.TransformationMode.SmoothTransformation
+            )
+            painter.drawPixmap(0, 0, scaled_pixmap)
+        else:
+            painter.fillRect(self.rect(), QColor(BG_MAIN))
 
     def dragEnterEvent(self, event):
         if event.mimeData().hasText():
@@ -180,10 +299,424 @@ class ShelfWidget(QWidget):
             event.ignore()
 
 
+class ShelfSettingsOverlay(BaseOverlay):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.current_shelf = None
+        self.on_changed_callback = lambda *args: None
+
+        main_layout = QHBoxLayout(self)
+        main_layout.setContentsMargins(0, 0, 0, 0)
+        main_layout.setSpacing(0)
+        main_layout.addStretch()
+
+        self.panel = QFrame(self)
+        self.panel.setStyleSheet(f"""
+            QFrame {{
+                background-color: {BG_CARD}; 
+                border-left: 1px solid #334155; 
+            }}
+        """)
+        self.panel.setFixedWidth(420)
+
+        panel_layout = QVBoxLayout(self.panel)
+        panel_layout.setContentsMargins(25, 25, 25, 25)
+
+        title = QLabel("<b>Налаштування полиці</b>")
+        title.setStyleSheet(f"font-size: 18px; color: {TEXT_MAIN}; margin-bottom: 5px;")
+        panel_layout.addWidget(title)
+
+        input_style = f"""
+                    QLineEdit, QSpinBox {{
+                        background-color: {BG_INPUT}; 
+                        color: {TEXT_MAIN}; 
+                        border: 1px solid #334155; 
+                        border-radius: 6px; 
+                        padding: 4px 8px; 
+                        font-size: 14px;
+                        min-height: 32px; 
+                    }}
+                    QSpinBox::up-button, QSpinBox::down-button {{
+                        width: 0px; 
+                    }}
+                """
+
+        def create_spinbox(val, min_v, max_v):
+            sb = QSpinBox()
+            sb.setRange(min_v, max_v)
+            sb.setValue(val)
+            sb.setStyleSheet(input_style)
+            sb.setCursor(Qt.CursorShape.SizeVerCursor)
+            sb.valueChanged.connect(self.trigger_live_update)
+            return sb
+
+        panel_layout.addWidget(QLabel("Назва полиці:"))
+        self.name_input = QLineEdit()
+        self.name_input.setStyleSheet(input_style)
+        self.name_input.textChanged.connect(self.trigger_live_update)
+        panel_layout.addWidget(self.name_input)
+
+        rc_layout = QHBoxLayout()
+        self.rows_input = create_spinbox(3, 1, 20)
+        self.cols_input = create_spinbox(5, 1, 20)
+
+        r_box = QVBoxLayout()
+        r_box.addWidget(QLabel("Рядки:"))
+        r_box.addWidget(self.rows_input)
+        c_box = QVBoxLayout()
+        c_box.addWidget(QLabel("Стовпчики:"))
+        c_box.addWidget(self.cols_input)
+        rc_layout.addLayout(r_box)
+        rc_layout.addLayout(c_box)
+        panel_layout.addLayout(rc_layout)
+
+        pad_layout = QHBoxLayout()
+        self.pad_top = create_spinbox(20, 0, 500)
+        self.pad_left = create_spinbox(20, 0, 500)
+
+        pt_box = QVBoxLayout()
+        pt_box.addWidget(QLabel("Зсув зверху:"))
+        pt_box.addWidget(self.pad_top)
+        pl_box = QVBoxLayout()
+        pl_box.addWidget(QLabel("Зсув зліва:"))
+        pl_box.addWidget(self.pad_left)
+        pad_layout.addLayout(pt_box)
+        pad_layout.addLayout(pl_box)
+        panel_layout.addLayout(pad_layout)
+
+        sp_layout = QHBoxLayout()
+        self.row_sp = create_spinbox(15, 0, 200)
+        self.col_sp = create_spinbox(15, 0, 200)
+
+        rs_box = QVBoxLayout()
+        rs_box.addWidget(QLabel("Інтервал рядків:"))
+        rs_box.addWidget(self.row_sp)
+        cs_box = QVBoxLayout()
+        cs_box.addWidget(QLabel("Інтервал стовпчиків:"))
+        cs_box.addWidget(self.col_sp)
+        sp_layout.addLayout(rs_box)
+        sp_layout.addLayout(cs_box)
+        panel_layout.addLayout(sp_layout)
+
+        book_size_layout = QHBoxLayout()
+        self.book_w_input = create_spinbox(120, 50, 400)
+        self.book_h_input = create_spinbox(180, 50, 600)
+
+        bw_box = QVBoxLayout()
+        bw_box.addWidget(QLabel("Ширина книги:"))
+        bw_box.addWidget(self.book_w_input)
+
+        bh_box = QVBoxLayout()
+        bh_box.addWidget(QLabel("Висота книги:"))
+        bh_box.addWidget(self.book_h_input)
+
+        book_size_layout.addLayout(bw_box)
+        book_size_layout.addLayout(bh_box)
+        panel_layout.addLayout(book_size_layout)
+
+        self.toggle_stars_btn = QPushButton("Показати оцінки")
+        self.toggle_stars_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.toggle_stars_btn.setStyleSheet(
+            f"background-color: {BG_INPUT}; border: 1px solid #334155; padding: 10px; border-radius: 6px; color: {TEXT_MAIN}; font-weight: bold;")
+        panel_layout.addWidget(self.toggle_stars_btn)
+
+        self.bg_btn = QPushButton("Змінити фонову текстуру...")
+        self.bg_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.bg_btn.setStyleSheet(
+            f"background-color: {BG_INPUT}; border: 1px solid #334155; padding: 10px; border-radius: 6px; color: {TEXT_MAIN}; font-weight: bold;")
+        self.bg_btn.clicked.connect(self.choose_bg)
+        panel_layout.addWidget(self.bg_btn)
+
+        close_btn = QPushButton("Готово")
+        close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        close_btn.setStyleSheet(
+            f"background-color: {ACCENT}; color: white; padding: 12px; border-radius: 8px; font-weight: bold; border: none;")
+        close_btn.clicked.connect(self.hide)
+        panel_layout.addWidget(close_btn)
+
+        panel_layout.addStretch()
+
+        main_layout.addWidget(self.panel)
+
+
+    def open_settings(self, shelf, on_changed_callback):
+        parent = self.parent()
+        if parent is not None:
+            self.resize(parent.size())
+
+        self.current_shelf = copy.deepcopy(shelf)
+        self.on_changed_callback = on_changed_callback
+
+        fields_map = {
+            self.name_input: shelf.name,
+            self.rows_input: shelf.row_count,
+            self.cols_input: shelf.columns_count,
+            self.pad_top: shelf.padding_top,
+            self.pad_left: shelf.padding_left,
+            self.row_sp: shelf.row_spacing,
+            self.col_sp: shelf.col_spacing,
+            self.book_w_input: shelf.card_width,
+            self.book_h_input: shelf.card_height
+        }
+
+        for widget, value in fields_map.items():
+            widget.blockSignals(True)
+            if isinstance(widget, QLineEdit):
+                widget.setText(value)
+            else:
+                widget.setValue(value)
+            widget.blockSignals(False)
+
+        self.raise_()
+        self.show()
+
+    def choose_bg(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Вибрати фон полиці", "", "Images (*.png *.jpg *.jpeg)")
+        if path and self.current_shelf:
+            self.current_shelf.bg_image_path = path
+            self.bg_btn.setText(f"Фон: {path.split('/')[-1]}")
+            if self.on_changed_callback:
+                self.on_changed_callback(self.current_shelf)
+
+    def trigger_live_update(self):
+        if not self.current_shelf:
+            return
+
+        self.current_shelf.name = self.name_input.text().strip()
+        self.current_shelf.row_count = self.rows_input.value()
+        self.current_shelf.columns_count = self.cols_input.value()
+        self.current_shelf.padding_top = self.pad_top.value()
+        self.current_shelf.padding_left = self.pad_left.value()
+        self.current_shelf.row_spacing = self.row_sp.value()
+        self.current_shelf.col_spacing = self.col_sp.value()
+        self.current_shelf.card_width = self.book_w_input.value()
+        self.current_shelf.card_height = self.book_h_input.value()
+
+        self.on_changed_callback(self.current_shelf)
+
+
+class ShelfCardWidget(QFrame):
+    def __init__(self, bg_path, parent=None):
+        super().__init__(parent)
+        self.bg_path = bg_path
+        self.setFixedSize(170, 120)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.setStyleSheet(f"""
+            ShelfCardWidget {{ border: 2px solid #334155; border-radius: 8px; background: transparent; }}
+            ShelfCardWidget:hover {{ border: 2px solid {ACCENT}; }}
+        """)
+
+    def paintEvent(self, event):
+
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+
+        path = QPainterPath()
+        path.addRoundedRect(0, 0, self.width(), self.height(), 8, 8)
+        painter.setClipPath(path)
+
+        pixmap = QPixmap(self.bg_path)
+        if not pixmap.isNull():
+            scaled = pixmap.scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                                   Qt.TransformationMode.SmoothTransformation)
+            x = (scaled.width() - self.width()) // 2
+            y = (scaled.height() - self.height()) // 2
+            cropped = scaled.copy(x, y, self.width(), self.height())
+            painter.drawPixmap(0, 0, cropped)
+        else:
+            painter.fillRect(self.rect(), QColor(BG_MAIN))
+
+        painter.setClipping(False)
+        super().paintEvent(event)
+
+
+class SelectShelfOverlay(BaseOverlay):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.selected_shelf_id = None
+        self.shelves_data = []
+        self.on_shelf_created = None
+        self.on_shelf_deleted = None
+        self.loop = None
+
+        layout = QVBoxLayout(self)
+        layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        card = QFrame(self)
+        card.setStyleSheet(f"background-color: {BG_CARD}; border-radius: 12px; border: 1px solid #334155;")
+        card.setFixedSize(650, 520)
+        layout.addWidget(card)
+
+        card_layout = QVBoxLayout(card)
+        card_layout.setContentsMargins(20, 20, 20, 20)
+
+        self.title_lbl = QLabel("<b>Керування полицями</b>")
+        self.title_lbl.setStyleSheet(f"font-size: 18px; color: {TEXT_MAIN}; margin-bottom: 10px;")
+        card_layout.addWidget(self.title_lbl)
+
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setStyleSheet("QScrollArea { border: none; background: transparent; }")
+
+        self._create_empty_grid()
+        card_layout.addWidget(self.scroll)
+
+        btn_layout = QHBoxLayout()
+        btn_layout.addStretch()
+        cancel_btn = QPushButton("Закрити")
+        cancel_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        cancel_btn.setStyleSheet(
+            "background-color: #475569; color: white; padding: 8px 20px; border-radius: 6px; font-weight: bold;")
+        cancel_btn.clicked.connect(self.hide)
+        btn_layout.addWidget(cancel_btn)
+        card_layout.addLayout(btn_layout)
+
+    def _create_empty_grid(self):
+        old_widget = self.scroll.widget()
+        if old_widget is not None:
+            old_widget.setParent(None)
+            old_widget.deleteLater()
+
+        scroll_widget = QWidget()
+        scroll_widget.setStyleSheet("background: transparent;")
+        self.grid_layout = QGridLayout(scroll_widget)
+        self.grid_layout.setSpacing(15)
+        self.scroll.setWidget(scroll_widget)
+
+    def show_select_shelf(self, shelves, title="Керування полицями", create_cb=None, delete_cb=None):
+        parent = self.parent()
+        if parent is not None:
+            self.resize(parent.size())
+
+        self.shelves_data = shelves
+        self.on_shelf_created = create_cb
+        self.on_shelf_deleted = delete_cb
+        self.title_lbl.setText(f"<b>{title}</b>")
+
+        self.refresh_grid()
+
+        self.raise_()
+        self.show()
+
+        loop = QEventLoop()
+        self.loop = loop
+        loop.exec()
+        return self.selected_shelf_id
+
+    def refresh_grid(self):
+        self._create_empty_grid()
+
+        row, col = 0, 0
+
+        add_card = QFrame()
+        add_card.setFixedSize(170, 120)
+        add_card.setCursor(Qt.CursorShape.PointingHandCursor)
+        add_card.setStyleSheet(f"""
+            QFrame {{
+                background-color: {BG_INPUT};
+                border: 2px dashed #334155;
+                border-radius: 8px;
+            }}
+            QFrame:hover {{ border: 2px dashed {ACCENT}; }}
+        """)
+        add_layout = QVBoxLayout(add_card)
+        add_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        plus_lbl = QLabel("+")
+        plus_lbl.setStyleSheet(f"font-size: 28px; color: {ACCENT}; border: none;")
+        plus_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        add_text = QLabel("<b>Створити полицю</b>")
+        add_text.setStyleSheet(f"font-size: 12px; color: {TEXT_MAIN}; border: none;")
+        add_text.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        add_layout.addWidget(plus_lbl)
+        add_layout.addWidget(add_text)
+        add_card.mousePressEvent = lambda e: self._on_create_clicked()
+
+        self.grid_layout.addWidget(add_card, row, col)
+        col += 1
+
+        for shelf in self.shelves_data:
+            bg_path = shelf.bg_image_path if shelf.bg_image_path else "views/background/shelf_bg.png"
+            bg_path = bg_path.replace("\\", "/")
+
+            shelf_card = ShelfCardWidget(bg_path)
+
+            c_layout = QVBoxLayout(shelf_card)
+            c_layout.setContentsMargins(8, 8, 8, 8)
+
+            name_lbl = QLabel(f"<b>{shelf.name}</b>")
+            name_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            name_lbl.setWordWrap(True)
+            name_lbl.setStyleSheet(f"""
+                background-color: rgba(15, 23, 42, 0.85); 
+                color: {TEXT_MAIN}; 
+                padding: 4px; 
+                border-radius: 4px; 
+                font-size: 13px;
+                border: none;
+            """)
+
+            grid_info = QLabel(f"{shelf.row_count}x{shelf.columns_count}")
+            grid_info.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            grid_info.setStyleSheet(
+                "background-color: rgba(15, 23, 42, 0.7); color: #94A3B8; font-size: 10px; border-radius: 3px; border: none;")
+
+            c_layout.addWidget(name_lbl)
+            c_layout.addStretch()
+            c_layout.addWidget(grid_info)
+
+            def make_left_click_handler(s_id):
+                def handler(event):
+                    if event.button() == Qt.MouseButton.LeftButton:
+                        self._on_shelf_clicked(s_id)
+
+                return handler
+
+            shelf_card.mousePressEvent = make_left_click_handler(shelf.id)
+
+            shelf_card.customContextMenuRequested.connect(
+                lambda pos, s_id=shelf.id, widget=shelf_card: self._show_context_menu(pos, s_id, widget))
+
+            self.grid_layout.addWidget(shelf_card, row, col)
+            col += 1
+            if col > 2:
+                col = 0
+                row += 1
+
+    def _on_create_clicked(self):
+        if callable(self.on_shelf_created):
+            new_shelf = self.on_shelf_created()
+            if new_shelf:
+                self.shelves_data.append(new_shelf)
+                self.refresh_grid()
+
+    def _on_shelf_clicked(self, shelf_id):
+        self.selected_shelf_id = shelf_id
+        self.hide()
+        if hasattr(self, 'loop') and self.loop.isRunning():
+            self.loop.quit()
+
+    def _show_context_menu(self, pos, shelf_id, card_widget):
+        menu = QMenu(self)
+        delete_action = menu.addAction("Видалити полицю")
+        action = menu.exec(card_widget.mapToGlobal(pos))
+        if action == delete_action:
+            if callable(self.on_shelf_deleted):
+                success = self.on_shelf_deleted(shelf_id)
+                if success:
+                    self.shelves_data = [s for s in self.shelves_data if s.id != shelf_id]
+                    self.refresh_grid()
+
+
 class BookDiaryWindow(QMainWindow):
 
     def __init__(self):
         super().__init__()
+        self.shelf_settings_overlay = ShelfSettingsOverlay(self)
         self.current_search_results = []
         self.login_username_input = None
         self.login_password_input = None
@@ -205,7 +738,7 @@ class BookDiaryWindow(QMainWindow):
         self.show_notes_btn = None
         self.save_quick_notes_btn = None
         self.unread_list = None
-        self.toggle_stars_btn = None
+        self.toggle_stars_btn = self.shelf_settings_overlay.toggle_stars_btn
         self.grid_widget = None
         self.detail_back_btn = None
         self.detail_cover = None
@@ -242,6 +775,10 @@ class BookDiaryWindow(QMainWindow):
         self.card_total_pages = None
         self.card_total_books = None
         self.previous_page_index = None
+        self.select_shelf_btn = None
+        self.create_shelf_btn = None
+        self.shelf_settings_btn = None
+
         self.setWindowTitle("Книжковий щоденник")
         self.resize(1100, 750)
         self.setStyleSheet(f"background-color: {BG_MAIN}; color: {TEXT_MAIN};")
@@ -254,6 +791,7 @@ class BookDiaryWindow(QMainWindow):
         self.details_page = self.create_details_page()
         self.search_page = self.create_search_results_page()
 
+
         self.stack.addWidget(self.login_page)
         self.stack.addWidget(self.main_app_page)
         self.stack.addWidget(self.details_page)
@@ -262,6 +800,7 @@ class BookDiaryWindow(QMainWindow):
         self.toast = ToastOverlay(self)
         self.confirm_overlay = ActionOverlay(self)
         self.notes_overlay = NotesOverlay(self)
+        self.select_shelf_overlay = SelectShelfOverlay(self)
 
     @staticmethod
     def _create_stat_card(title, color):
@@ -285,11 +824,15 @@ class BookDiaryWindow(QMainWindow):
         return lbl
 
     @staticmethod
-    def _create_action_btn(text, bg_color):
+    def create_btn(text, bg_color, click_handler=None):
         btn = QPushButton(text)
         btn.setCursor(Qt.CursorShape.PointingHandCursor)
         btn.setStyleSheet(
-            f"background-color: {bg_color}; color: white; border-radius: 5px; padding: 8px 15px; font-weight: bold; border: none;")
+            f"background-color: {bg_color}; color: white; border-radius: 5px; "
+            f"padding: 8px 15px; font-weight: bold; border: none;"
+        )
+        if click_handler:
+            btn.clicked.connect(click_handler)
         return btn
 
     def resizeEvent(self, event):
@@ -298,6 +841,8 @@ class BookDiaryWindow(QMainWindow):
             self.toast.move((self.width() - self.toast.width()) // 2, self.height() - self.toast.height() - 40)
         if hasattr(self, 'confirm_overlay'): self.confirm_overlay.setFixedSize(self.size())
         if hasattr(self, 'notes_overlay'): self.notes_overlay.setFixedSize(self.size())
+        if hasattr(self, 'shelf_settings_overlay'): self.shelf_settings_overlay.setFixedSize(self.size())
+        if hasattr(self, 'select_shelf_overlay'): self.select_shelf_overlay.setFixedSize(self.size())
 
     def connect_signals(self, **kwargs):
         self.login_btn.clicked.connect(kwargs['login'])
@@ -310,7 +855,9 @@ class BookDiaryWindow(QMainWindow):
         self.save_quick_notes_btn.clicked.connect(kwargs['save_notes'])
 
         self.toggle_stars_btn.clicked.connect(kwargs['toggle_stars'])
+        self.select_shelf_btn.clicked.connect(kwargs['select_shelf'])
         self.add_to_shelf_btn.clicked.connect(kwargs['add_to_shelf'])
+        self.shelf_settings_btn.clicked.connect(kwargs['shelf_settings'])
         self.delete_btn.clicked.connect(kwargs['delete_book'])
 
         self.detail_remove_btn.clicked.connect(kwargs['remove_from_shelf'])
@@ -499,10 +1046,7 @@ class BookDiaryWindow(QMainWindow):
         self.detail_rating.setCurrentIndex(getattr(book, 'rating', 0))
         self.detail_rating.blockSignals(False)
 
-        if FileService.file_exists(book.local_cover_path):
-            self.detail_cover.setPixmap(QPixmap(book.local_cover_path))
-        else:
-            self.detail_cover.setText("Немає обкладинки")
+        self.set_cover_image(book, self.detail_cover)
 
         if book.grid_row >= 0 and book.grid_col >= 0:
             self.detail_remove_btn.setVisible(True)
@@ -517,11 +1061,7 @@ class BookDiaryWindow(QMainWindow):
             self.progress_lbl.setText(
                 f"Прочитано: {book.current_page} / {book.page_count} ({book.page_progress_percent}%)")
 
-            if FileService.file_exists(book.local_cover_path):
-                self.current_cover.setPixmap(QPixmap(book.local_cover_path))
-            else:
-                self.current_cover.clear()
-                self.current_cover.setText("?")
+            self.set_cover_image(book, self.current_cover)
 
             self.page_input.setEnabled(True)
             self.notes_input.setEnabled(True)
@@ -545,25 +1085,19 @@ class BookDiaryWindow(QMainWindow):
         for book in active_books:
             status = "[Нова]" if book.current_page == 0 else f"[{book.page_progress_percent}%]"
             item = QListWidgetItem(f"{status} {book.title}\n{book.authors}")
-            if FileService.file_exists(book.local_cover_path):
-                item.setIcon(QIcon(book.local_cover_path))
+            self.set_cover_image(book, item)
             item.setData(Qt.ItemDataRole.UserRole, book)
             self.unread_list.addItem(item)
 
-    def render_bookshelf(self, all_books, show_stars, open_details_callback):
-        if hasattr(self, 'grid_widget') and self.grid_widget:
-            for child in self.grid_widget.findChildren(QWidget):
-                child.deleteLater()
+    def render_bookshelf(self, shelf, books, show_stars, on_click_callback):
+        if not shelf:
+            return
 
-        for book in all_books:
-            if book.grid_row >= 0 and book.grid_col >= 0:
-                card = DraggableBookCard(book, show_stars)
-                card.cover.clicked.connect(lambda bk=book: open_details_callback(bk))
-                card.setParent(self.grid_widget)
-                pixel_x = GRID_START_X + (book.grid_col * GRID_CELL_WIDTH)
-                pixel_y = GRID_START_Y + (book.grid_row * GRID_CELL_HEIGHT)
-                card.move(pixel_x, pixel_y)
-                card.show()
+        bg_path = shelf.bg_image_path if shelf.bg_image_path else "views/background/shelf_bg.png"
+
+        if hasattr(self, 'grid_widget'):
+            self.grid_widget.set_background(bg_path)
+            self.grid_widget.set_shelf_data(shelf, books, show_stars, on_click_callback)
 
     def render_books_list(self, filtered_books):
         self.all_books_list.clear()
@@ -571,8 +1105,7 @@ class BookDiaryWindow(QMainWindow):
             status = "На полиці" if book.grid_row >= 0 and book.grid_col >= 0 else "В списку"
             stars = "★" * getattr(book, 'rating', 0) if getattr(book, 'rating', 0) > 0 else "Не оцінено"
             item = QListWidgetItem(f"{book.title} — {book.authors}\n[{status}] | Рейтинг: {stars}")
-            if FileService.file_exists(book.local_cover_path):
-                item.setIcon(QIcon(book.local_cover_path))
+            self.set_cover_image(book, item)
             item.setData(Qt.ItemDataRole.UserRole, book)
             self.all_books_list.addItem(item)
 
@@ -705,11 +1238,8 @@ class BookDiaryWindow(QMainWindow):
         self.user_lbl = QLabel("Користувач: Немає")
         self.user_lbl.setFont(QFont("Arial", 12, QFont.Weight.Bold))
 
-        self.logout_btn = QPushButton("Вийти")
+        self.logout_btn = self.create_btn("Вийти", DANGER)
         self.logout_btn.setFixedWidth(100)
-        self.logout_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.logout_btn.setStyleSheet(
-            "padding: 5px; background-color: #EF4444; color: white; border-radius: 4px; border: none;")
 
         header.addWidget(self.user_lbl)
         header.addStretch()
@@ -838,32 +1368,32 @@ class BookDiaryWindow(QMainWindow):
 
         top_bar = QHBoxLayout()
         top_bar.setContentsMargins(10, 10, 20, 10)
-        top_bar.addStretch()
-        self.toggle_stars_btn = QPushButton("Показати оцінки")
-        self.toggle_stars_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.toggle_stars_btn.setStyleSheet(
+
+        self.select_shelf_btn = QPushButton("Полиця: Не обрано ▼")
+        self.select_shelf_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.select_shelf_btn.setStyleSheet(
             f"background-color: {BG_CARD}; color: {TEXT_MAIN}; border: 1px solid #334155; border-radius: 5px; padding: 6px 15px; font-weight: bold;")
-        top_bar.addWidget(self.toggle_stars_btn)
+        top_bar.addWidget(self.select_shelf_btn)
+
+        top_bar.addStretch()
+        self.shelf_settings_btn = QPushButton("Налаштування")
+        self.shelf_settings_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.shelf_settings_btn.setStyleSheet(
+            f"background-color: {BG_CARD}; color: {TEXT_MAIN}; border: 1px solid #334155; border-radius: 5px; padding: 6px 12px; font-weight: bold;")
+        top_bar.addWidget(self.shelf_settings_btn)
         layout.addLayout(top_bar)
 
         scroll_area = QScrollArea()
         scroll_area.setWidgetResizable(True)
         scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll_area.setStyleSheet("QScrollArea { border: none; background-color: transparent; }")
-
-        bg_container = QWidget()
-        bg_container.setStyleSheet(
-            f"background-color: {BG_MAIN}; background-image: url('views/background/shelf_bg.png'); background-repeat: repeat; border: none;")
+        scroll_area.setStyleSheet("QScrollArea { border: none; }")
+        viewport = scroll_area.viewport()
+        if viewport is not None:
+            viewport.setStyleSheet(f"background-color: {BG_MAIN};")
 
         self.grid_widget = ShelfWidget(self)
-        self.grid_widget.setFixedSize(1000, 2000)
-        self.grid_widget.setStyleSheet("background: transparent; border: none;")
+        scroll_area.setWidget(self.grid_widget)
 
-        bg_layout = QVBoxLayout(bg_container)
-        bg_layout.setContentsMargins(0, 0, 0, 0)
-        bg_layout.addWidget(self.grid_widget)
-
-        scroll_area.setWidget(bg_container)
         layout.addWidget(scroll_area)
         tab.setLayout(layout)
         return tab
@@ -912,7 +1442,7 @@ class BookDiaryWindow(QMainWindow):
         self.detail_rating = QComboBox()
         self.detail_rating.addItems(["Без оцінки", "★ (1)", "★★ (2)", "★★★ (3)", "★★★★ (4)", "★★★★★ (5)"])
         self.detail_rating.setStyleSheet(
-            f"background-color: {BG_INPUT}; color: #F59E0B; border: 1px solid #334155; border-radius: 4px; padding: 4px;")
+            f"background-color: {BG_INPUT}; color: {WARNING}; border: 1px solid #334155; border-radius: 4px; padding: 4px;")
         rating_layout.addWidget(self.detail_rating)
         rating_layout.addStretch()
 
@@ -954,15 +1484,8 @@ class BookDiaryWindow(QMainWindow):
         layout.addWidget(self.details_tabs)
 
         btn_layout = QHBoxLayout()
-        self.detail_start_btn = QPushButton("Почати / Продовжити читання")
-        self.detail_start_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.detail_start_btn.setStyleSheet(
-            f"padding: 10px 20px; background-color: {ACCENT}; color: white; font-weight: bold; border-radius: 5px; border: none;")
-
-        self.detail_remove_btn = QPushButton("Зняти з полиці")
-        self.detail_remove_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.detail_remove_btn.setStyleSheet(
-            "padding: 10px 20px; background-color: #EF4444; color: white; font-weight: bold; border-radius: 5px; border: none;")
+        self.detail_start_btn = self.create_btn("Читати / Продовжити читання", ACCENT)
+        self.detail_remove_btn = self.create_btn("Зняти з полиці", DANGER)
 
         btn_layout.addStretch()
         btn_layout.addWidget(self.detail_start_btn)
@@ -1007,19 +1530,11 @@ class BookDiaryWindow(QMainWindow):
         layout.addWidget(self.all_books_list)
 
         actions_layout = QHBoxLayout()
-        self.add_to_shelf_btn = QPushButton("Поставити на полицю")
-        self.add_to_shelf_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.add_to_shelf_btn.setStyleSheet(
-            f"background-color: {ACCENT}; color: white; border-radius: 5px; padding: 8px 15px; font-weight: bold; border: none;")
-
-        self.delete_btn = QPushButton("Видалити з бібліотеки")
-        self.delete_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.delete_btn.setStyleSheet(
-            "background-color: #EF4444; color: white; border-radius: 5px; padding: 8px 15px; font-weight: bold; border: none;")
+        self.add_to_shelf_btn = self.create_btn("Поставити на полицю", ACCENT)
+        self.delete_btn = self.create_btn("Видалити з бібліотеки", DANGER)
 
         actions_layout.addWidget(self.add_to_shelf_btn)
         actions_layout.addWidget(self.delete_btn)
-        actions_layout.addStretch()
 
         layout.addLayout(actions_layout)
         tab.setLayout(layout)
@@ -1052,7 +1567,7 @@ class BookDiaryWindow(QMainWindow):
         l2 = QVBoxLayout(self.card_total_pages)
         l2.addWidget(QLabel("<b style='font-size: 14px; color: #94A3B8;'>Прочитано сторінок:</b>"))
         self.lbl_stat_total_pages = QLabel("0")
-        self.lbl_stat_total_pages.setStyleSheet("font-size: 28px; font-weight: bold; color: #10B981;")
+        self.lbl_stat_total_pages.setStyleSheet(f"font-size: 28px; font-weight: bold; color: {SUCCESS};")
         l2.addWidget(self.lbl_stat_total_pages)
         stats_grid.addWidget(self.card_total_pages, 0, 1)
 
@@ -1061,7 +1576,7 @@ class BookDiaryWindow(QMainWindow):
         l3 = QVBoxLayout(self.card_finished_books)
         l3.addWidget(QLabel("<b style='font-size: 14px; color: #94A3B8;'>Повністю прочитано:</b>"))
         self.lbl_stat_finished_books = QLabel("0")
-        self.lbl_stat_finished_books.setStyleSheet("font-size: 28px; font-weight: bold; color: #F59E0B;")
+        self.lbl_stat_finished_books.setStyleSheet(f"font-size: 28px; font-weight: bold; color: {WARNING};")
         l3.addWidget(self.lbl_stat_finished_books)
         stats_grid.addWidget(self.card_finished_books, 1, 0)
 
@@ -1085,20 +1600,34 @@ class BookDiaryWindow(QMainWindow):
         layout.addSpacing(10)
 
         backup_layout = QHBoxLayout()
-        self.export_btn = QPushButton("Експорт бази (.db)")
-        self.export_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.export_btn.setStyleSheet(
-            "background-color: #10B981; color: white; padding: 10px; font-weight: bold; border-radius: 5px; border: none;")
-
-        self.import_btn = QPushButton("Імпорт бази (Заміна поточної)")
-        self.import_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.import_btn.setStyleSheet(
-            "background-color: #F59E0B; color: white; padding: 10px; font-weight: bold; border-radius: 5px; border: none;")
+        self.export_btn = self.create_btn("Експортувати базу (.db)", SUCCESS)
+        self.import_btn = self.create_btn("Імпортувати базу (замінити поточну)", WARNING)
 
         backup_layout.addWidget(self.export_btn)
         backup_layout.addWidget(self.import_btn)
-        layout.addLayout(backup_layout)
 
         layout.addStretch()
         tab.setLayout(layout)
         return tab
+
+    def ask_create_shelf(self):
+        return self.shelf_overlay.show_create_shelf() if hasattr(self, 'shelf_overlay') else None
+
+    def set_current_shelf_title(self, shelf_name):
+        if hasattr(self, 'select_shelf_btn'):
+            self.select_shelf_btn.setText(f"Полиця: {shelf_name} ▼")
+
+    @staticmethod
+    def set_cover_image(book, target_widget):
+        if FileService.file_exists(book.local_cover_path):
+            if isinstance(target_widget, QLabel):
+                target_widget.setPixmap(QPixmap(book.local_cover_path))
+            elif isinstance(target_widget, QListWidgetItem):
+                target_widget.setIcon(QIcon(book.local_cover_path))
+        else:
+            if isinstance(target_widget, QLabel):
+                target_widget.clear()
+                target_widget.setText("Немає фото")
+
+    def ask_select_shelf(self, shelves, title="Оберіть бажану полицю", create_cb=None, delete_cb=None):
+        return self.select_shelf_overlay.show_select_shelf(shelves, title, create_cb, delete_cb)

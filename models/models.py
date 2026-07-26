@@ -30,6 +30,7 @@ class Book:
     rating: int = 0
     current_page: int = 0
 
+    shelf_id: str = ""
     grid_row: int = -1
     grid_col: int = -1
 
@@ -85,5 +86,24 @@ class DailyProgress:
     entry_type: str = EntryType.PROGRESS.value
 
     timestamp: datetime = field(default_factory=datetime.now)
+
+    id: str = field(default_factory=lambda: uuid.uuid4().hex[:8])
+
+@dataclass
+class Shelf:
+    name: str
+    bg_image_path: str = ""
+
+    columns_count: int = 7
+    row_count: int = 4
+    padding_top: int = 50
+    padding_bottom: int = 50
+    padding_left: int = 40
+    padding_right: int = 30
+    row_spacing: int = 45
+    col_spacing: int = 25
+
+    card_width: int = 110
+    card_height: int = 140
 
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:8])

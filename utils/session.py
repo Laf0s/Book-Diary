@@ -1,39 +1,46 @@
-import json
 import logging
-from pathlib import Path
+from utils.utils import FileService
 
 logger = logging.getLogger(__name__)
 
 class SessionManager:
-    SESSION_FILE = Path("session.json")
+    _cached_user = None
+    _cached_shelf = ""
+    _is_loaded = False
 
-    @staticmethod
-    def save_session(username: str):
-        try:
-            SessionManager.SESSION_FILE.write_text(
-                json.dumps({"last_user": username}),
-                encoding="utf-8"
-            )
-        except Exception as e:
-            logger.error(f"Помилка збереження сесії: {e}")
+    @classmethod
+    def _load_if_needed(cls):
+        if not cls._is_loaded:
+            data = FileService.load_json(FileService.SESSION_FILE) or {}
+            cls._cached_user = data.get("last_user")
+            cls._cached_shelf = data.get("current_shelf_id", "")
+            cls._is_loaded = True
 
-    @staticmethod
-    def get_last_user() -> str | None:
-        if SessionManager.SESSION_FILE.exists():
-            try:
-                content = SessionManager.SESSION_FILE.read_text(encoding="utf-8")
-                data = json.loads(content)
-                return data.get("last_user")
+    @classmethod
+    def save_session(cls, username: str, current_shelf_id: str = ""):
+        cls._cached_user = username
+        cls._cached_shelf = current_shelf_id
+        cls._is_loaded = True
 
-            except (json.JSONDecodeError, OSError) as e:
-                logger.warning(f"Файл сесії пошкоджено або не читається: {e}. Скидання сесії.")
-                return None
-        return None
+        data = {
+            "last_user": username,
+            "current_shelf_id": current_shelf_id
+        }
+        FileService.save_json(FileService.SESSION_FILE, data)
 
-    @staticmethod
-    def clear_session():
-        if SessionManager.SESSION_FILE.exists():
-            try:
-                SessionManager.SESSION_FILE.unlink()
-            except OSError as e:
-                logger.error(f"Не вдалося видалити файл сесії: {e}")
+    @classmethod
+    def get_last_user(cls) -> str | None:
+        cls._load_if_needed()
+        return cls._cached_user
+
+    @classmethod
+    def get_current_shelf_id(cls) -> str:
+        cls._load_if_needed()
+        return cls._cached_shelf
+
+    @classmethod
+    def save_current_shelf(cls, shelf_id: str):
+        cls._load_if_needed()
+        cls._cached_shelf = shelf_id
+        if cls._cached_user:
+            cls.save_session(cls._cached_user, shelf_id)

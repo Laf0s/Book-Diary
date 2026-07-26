@@ -1,17 +1,12 @@
 import logging
 from datetime import datetime
-from models.models import DailyProgress, Book
-from database import BookRepository, AuthManager, DatabaseCore, ProgressRepository
+from models.models import DailyProgress, Book, Shelf
+from database import DatabaseInitializer, BookRepository, AuthManager, DatabaseCore, ProgressRepository, ShelfRepository
 from utils.utils import FileService
 from utils.session import SessionManager
 from google_api import GoogleBooksService
 from ksd_api import KsdBooksService
 from views.gui import BookDiaryWindow
-from constants import (
-    GRID_START_X, GRID_CELL_WIDTH,
-    GRID_START_Y, GRID_CELL_HEIGHT,
-    GRID_MAX_ROWS, GRID_MAX_COLS
-)
 
 logger = logging.getLogger(__name__)
 
@@ -19,25 +14,26 @@ logger = logging.getLogger(__name__)
 class AppController:
     def __init__(self, google_api_key: str = ""):
         self.view = BookDiaryWindow()
+        self.view.controller = self
         self.auth = AuthManager()
         self.current_reading_book = None
         self.current_detail_book = None
         self.show_stars = False
-        self.view.controller = self
         self.core = None
         self.book_repo = None
         self.progress_repo = None
-        self.session = SessionManager()
+        self.shelf_repo = None
+        self.current_shelf_id = None
 
-        # Ініціалізація сервісів
         self.setup_view_connections()
         self.google_service = GoogleBooksService(google_api_key)
         self.ksd_service = KsdBooksService()
         self.active_api = self.ksd_service
 
-        last_user = self.session.get_last_user()
+        last_user = SessionManager.get_last_user()
         if last_user:
             self.view.set_login_defaults(last_user)
+
 
     def setup_view_connections(self):
         self.view.connect_signals(
@@ -54,6 +50,7 @@ class AppController:
             search_text_changed=self.refresh_ui,
             sort_changed=self.refresh_ui,
             add_to_shelf=self.put_selected_book_on_shelf,
+            shelf_settings = self.handle_open_shelf_settings,
             delete_book=self.delete_book_from_list_tab,
             remove_from_shelf=self.remove_selected_book_from_shelf,
             open_details=self.open_details_page,
@@ -61,9 +58,11 @@ class AppController:
             refresh_stats=self.calculate_statistics,
             export_db=self.export_pure_db,
             import_db=self.import_pure_db_and_download_covers,
-            add_searched_book=self.handle_add_searched_book
+            add_searched_book=self.handle_add_searched_book,
+            create_shelf=self.handle_create_shelf_from_overlay,
+            delete_shelf=self.handle_delete_shelf_from_overlay,
+            select_shelf = self.handle_select_shelf_view
         )
-
 
     def handle_register(self):
         user, pw = self.view.get_login_credentials()
@@ -79,10 +78,19 @@ class AppController:
 
     def start_user_session(self, username, db_file):
         self.core = DatabaseCore(db_file)
+        DatabaseInitializer.init_user_db(self.core)
         self.book_repo = BookRepository(self.core)
         self.progress_repo = ProgressRepository(self.core)
-        self.session.save_session(username)
+        self.shelf_repo = ShelfRepository(self.core)
+        self.current_shelf_id = SessionManager.get_current_shelf_id()
+        SessionManager.save_session(username, self.current_shelf_id)
         self.view.set_user_label(username)
+        if self.current_shelf_id and self.shelf_repo.get_shelf_by_id(self.current_shelf_id):
+            self.switch_shelf(self.current_shelf_id)
+        else:
+            all_shelves = self.shelf_repo.get_all_shelves()
+            if all_shelves:
+                self.switch_shelf(all_shelves[0].id)
         self.refresh_ui()
         self.view.go_to_main_screen()
 
@@ -98,20 +106,40 @@ class AppController:
             self.view.show_toast("Невірний логін або пароль", "error")
 
     def handle_logout(self):
-        self.session.clear_session()
+        if self.current_shelf_id:
+            SessionManager.save_current_shelf(self.current_shelf_id)
         self.core = None
         self.book_repo = None
         self.progress_repo = None
+        self.shelf_repo = None
         self.current_reading_book = None
         self.current_detail_book = None
+        self.current_shelf_id = None
         self.view.reset_login_screen()
+
+        last_user = SessionManager.get_last_user()
+        if last_user:
+            self.view.set_login_defaults(last_user)
 
     def refresh_ui(self):
         if not self.book_repo: return
         all_books = self.book_repo.get_all_books()
 
         self.update_all_books_list_ui(all_books)
-        self.view.render_bookshelf(all_books, self.show_stars, self.open_details_page)
+
+        shelves = self.shelf_repo.get_all_shelves()
+        current_shelf = next((s for s in shelves if s.id == self.current_shelf_id), None)
+        if current_shelf:
+            shelf_books = self.book_repo.get_books_by_shelf(self.current_shelf_id)
+
+            self.view.render_bookshelf(
+                shelf=current_shelf,
+                books=shelf_books,
+                show_stars=self.show_stars,
+                on_click_callback=self.open_details_page
+            )
+        else:
+            self.view.render_bookshelf(None, [], self.show_stars, self.open_details_page)
 
         active_books = [b for b in all_books if b.current_page < b.page_count and b.in_queue == 1]
         active_books.sort(key=lambda b: b.last_interaction or "", reverse=True)
@@ -164,6 +192,9 @@ class AppController:
             return
 
         selected_book.local_cover_path = FileService.download_cover(selected_book.cover_url, str(selected_book.id))
+        selected_book.shelf_id = None
+        selected_book.grid_row = -1
+        selected_book.grid_col = -1
 
         self.book_repo.add_book(selected_book)
         self.view.show_toast(f"Книгу '{selected_book.title}' успішно додано!", "success")
@@ -290,45 +321,87 @@ class AppController:
     def drop_book_at_position(self, book_id, pos_x, pos_y):
         if not self.book_repo: return
 
-        col = (pos_x - GRID_START_X) // GRID_CELL_WIDTH
-        row = (pos_y - GRID_START_Y) // GRID_CELL_HEIGHT
+        shelves = self.shelf_repo.get_all_shelves()
+        current_shelf = next((s for s in shelves if s.id == self.current_shelf_id), None)
+        if not current_shelf: return
+        if not isinstance(current_shelf, Shelf):
+            return
 
-        row = max(0, min(row, GRID_MAX_ROWS - 1))
-        col = max(0, min(col, GRID_MAX_COLS - 1))
+        cell_width = current_shelf.card_width + current_shelf.col_spacing
+        cell_height = current_shelf.card_height + current_shelf.row_spacing
 
-        all_books = self.book_repo.get_all_books()
-        current_dragged_book = next((b for b in all_books if str(b.id) == str(book_id)), None)
+        col = max(0, (pos_x - current_shelf.padding_left) // cell_width)
+        row = max(0, (pos_y - current_shelf.padding_top) // cell_height)
+
+        row = max(0, min(row, current_shelf.row_count - 1))
+        col = max(0, min(col, current_shelf.columns_count - 1))
+
+        shelf_books = self.book_repo.get_books_by_shelf(self.current_shelf_id)
+        current_dragged_book = next((b for b in shelf_books if str(b.id) == str(book_id)), None)
 
         if not isinstance(current_dragged_book, Book):
             return
 
         old_row, old_col = current_dragged_book.grid_row, current_dragged_book.grid_col
-        occupied_book = self.is_cell_occupied(row, col, all_books)
+        occupied_book = self.is_cell_occupied(row, col, shelf_books)
 
         swap_id = None
         if isinstance(occupied_book, Book) and str(occupied_book.id) != str(book_id):
             swap_id = occupied_book.id
 
-        self.book_repo.update_book_position(book_id, row, col, old_row, old_col, swap_id)
+        self.book_repo.update_book_position(
+            book_id=book_id,
+            shelf_id=self.current_shelf_id,
+            row=row,
+            col=col,
+            old_row=old_row,
+            old_col=old_col,
+            swap_book_id=swap_id
+        )
         self.refresh_ui()
 
     def put_selected_book_on_shelf(self):
         book = self.view.get_selected_book_from_list()
-        if not book: return
-        if book.grid_row >= 0 and book.grid_col >= 0: return
+        if not book:
+            self.view.show_toast("Виберіть книгу для розміщення!", "info")
+            return
 
-        free_row, free_col = self.find_first_empty_cell()
-        if self.book_repo:
-            self.book_repo.update_book_position(book.id, free_row, free_col)
-        self.refresh_ui()
+        all_shelves = self.shelf_repo.get_all_shelves()
+        if not all_shelves:
+            self.view.show_toast("Спочатку створіть хоча б одну полицю!", "warning")
+            return
+
+        target_shelf_id = self.view.ask_select_shelf(all_shelves, f"Куди поставити '{book.title}'?")
+        if target_shelf_id:
+            target_shelf = self.shelf_repo.get_shelf_by_id(target_shelf_id)
+            free_row, free_col = self.find_first_empty_cell()
+
+            if free_row == -1:
+                self.view.show_toast(f"На полиці '{target_shelf.name}' немає вільних місць!", "error")
+                return
+
+            self.book_repo.update_book_position(
+                book_id=book.id,
+                shelf_id=target_shelf_id,
+                row=free_row,
+                col=free_col
+            )
+            self.view.show_toast(f"Книгу успішно додано на полицю '{target_shelf.name}'!", "success")
+            self.refresh_ui()
 
     def find_first_empty_cell(self):
         if not self.book_repo: return 0, 0
-        all_books = self.book_repo.get_all_books()
-        for r in range(GRID_MAX_ROWS):
-            for c in range(GRID_MAX_COLS):
-                if not self.is_cell_occupied(r, c, all_books): return r, c
-        return 0, 0
+        shelves = self.shelf_repo.get_all_shelves()
+        current_shelf = next((s for s in shelves if s.id == self.current_shelf_id), None)
+        if not current_shelf: return 0, 0
+
+        shelf_books = self.book_repo.get_books_by_shelf(self.current_shelf_id)
+        if not isinstance(current_shelf, Shelf): return -1, -1
+
+        for r in range(current_shelf.row_count):
+            for c in range(current_shelf.columns_count):
+                if not self.is_cell_occupied(r, c, shelf_books): return r, c
+        return -1, -1
 
     @staticmethod
     def is_cell_occupied(row, col, all_books):
@@ -362,7 +435,7 @@ class AppController:
         save_path = self.view.ask_save_file_path("Зберегти базу даних", default_filename)
         if not save_path: return
 
-        success = FileService.backup_database(str(self.core.db_path), save_path)
+        success = FileService.backup_database(self.core.db_path, save_path)
         if success:
             self.view.show_toast("Базу успішно експортовано!", "success")
         else:
@@ -374,11 +447,23 @@ class AppController:
         if not file_path: return
 
         if self.view.confirm_action("Відновлення бази", "Поточна база буде перезаписана. Продовжити?"):
-            success = FileService.restore_database(file_path, str(self.core.db_path))
+            success = FileService.restore_database(file_path, self.core.db_path)
 
             if success:
                 try:
-                    # ВІДНОВЛЕНА ЛОГІКА: Перевіряємо обкладинки після імпорту
+
+                    self.shelf_repo = ShelfRepository(self.core)
+                    shelves = self.shelf_repo.get_all_shelves()
+
+                    if shelves:
+                        shelf_ids = [s.id for s in shelves]
+                        if self.current_shelf_id not in shelf_ids:
+                            self.current_shelf_id = shelves[0].id
+                            SessionManager.save_current_shelf(self.current_shelf_id)
+                    else:
+                        self.current_shelf_id = ""
+                        SessionManager.save_current_shelf("")
+
                     all_books = self.book_repo.get_all_books()
                     downloaded_count = 0
 
@@ -407,3 +492,116 @@ class AppController:
             self.view.update_statistics_display(*stats)
         except Exception as e:
             logger.error(f"Помилка статистики: {e}")
+
+    def switch_shelf(self, shelf_id: str):
+        self.current_shelf_id = shelf_id
+        SessionManager.save_current_shelf(shelf_id)
+        selected_shelf = self.shelf_repo.get_shelf_by_id(shelf_id)
+        if selected_shelf:
+            self.view.set_current_shelf_title(selected_shelf.name)
+
+        self.refresh_ui()
+
+    def handle_create_shelf_from_overlay(self):
+        new_shelf = Shelf(
+            name="Нова полиця",
+            row_count=4,
+            columns_count=4,
+            bg_image_path="",
+            padding_top=40,
+            padding_left=40,
+            row_spacing=15,
+            col_spacing=15
+        )
+
+        if self.shelf_repo.add_shelf(new_shelf):
+            self.view.show_toast("Нову полицю створено!", "success")
+            return new_shelf
+        else:
+            self.view.show_toast("Помилка збереження полиці!", "error")
+            return None
+
+    def handle_delete_shelf_from_overlay(self, shelf_id: str):
+        success = self.shelf_repo.delete_shelf(shelf_id)
+        if success:
+            self.view.show_toast("Полицю успішно видалено", "info")
+
+            if getattr(self, 'current_shelf_id', None) == shelf_id:
+                shelves = self.shelf_repo.get_all_shelves()
+                new_active_id = shelves[0].id if shelves else ""
+                self.switch_shelf(new_active_id)
+            else:
+                self.refresh_ui()
+
+        return success
+
+
+
+    def handle_select_shelf_view(self):
+        all_shelves = self.shelf_repo.get_all_shelves()
+
+        shelf_id = self.view.ask_select_shelf(
+            all_shelves,
+            "Керування полицями",
+            create_cb=self.handle_create_shelf_from_overlay,
+            delete_cb=self.handle_delete_shelf_from_overlay
+        )
+
+        if shelf_id:
+            self.switch_shelf(shelf_id)
+
+    def handle_open_shelf_settings(self):
+        shelf = self.shelf_repo.get_shelf_by_id(self.current_shelf_id)
+        if not shelf:
+            return
+
+        def on_live_changed(updated_shelf):
+            if updated_shelf.row_count != shelf.row_count or updated_shelf.columns_count != shelf.columns_count:
+                self.handle_shelf_resize_and_relocate(shelf.id, updated_shelf.row_count, updated_shelf.columns_count)
+            self.shelf_repo.update_shelf(updated_shelf)
+            self.refresh_ui()
+
+        self.view.shelf_settings_overlay.open_settings(shelf, on_live_changed)
+
+    def handle_shelf_resize_and_relocate(self, shelf_id: str, new_rows: int, new_cols: int):
+        shelf_books = self.book_repo.get_books_by_shelf(shelf_id)
+
+        out_of_bounds_books = []
+        valid_books = []
+
+        for book in shelf_books:
+            if book.grid_row is not None and book.grid_col is not None:
+                if book.grid_row < new_rows and book.grid_col < new_cols:
+                    valid_books.append(book)
+                else:
+                    out_of_bounds_books.append(book)
+            else:
+                out_of_bounds_books.append(book)
+
+        for book in out_of_bounds_books:
+            found_slot = False
+
+            for r in range(new_rows):
+                for c in range(new_cols):
+                    if not self.is_cell_occupied(r, c, valid_books):
+                        self.book_repo.update_book_position(
+                            book_id=book.id,
+                            shelf_id=shelf_id,
+                            row=r,
+                            col=c
+                        )
+                        book.grid_row = r
+                        book.grid_col = c
+                        valid_books.append(book)
+                        found_slot = True
+                        break
+                if found_slot:
+                    break
+
+            if not found_slot:
+                self.book_repo.update_book_position(
+                    book_id=book.id,
+                    shelf_id="",
+                    row=-1,
+                    col=-1
+                )
