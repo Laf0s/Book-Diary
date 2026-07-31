@@ -8,24 +8,24 @@ from PyQt6.QtWidgets import (QMainWindow, QWidget, QLineEdit, QListWidget,
 from PyQt6.QtGui import QFont, QColor, QIcon, QPixmap, QPainter, QPainterPath
 from PyQt6.QtCore import QSize, QTimer, Qt, QEventLoop
 from views.cards import DraggableBookCard
-from utils.utils import FileService
+from utils.utils import FileService, get_resource_path
 
-BG_MAIN = "#0B1120"  # Глибокий темний фон додатка
-BG_CARD = "#1E293B"  # Світліший темний для карток та віджетів
-BG_INPUT = "#0F172A"  # Фон полів введення
-TEXT_MAIN = "#F8FAFC"  # Головний білий текст
-TEXT_MUTED = "#94A3B8"  # Сірий приглушений текст
-ACCENT = "#3B82F6"  # Синій колір акцентів та кнопок
-ACCENT_HOVER = "#2563EB"  # Темніший синій для ефекту наведення миші
-DANGER = "#EF4444"   # Червоний (Видалити, Помилка)
-SUCCESS = "#10B981"  # Зелений (Збережено, Прочитано)
-WARNING = "#F59E0B"  # Помаранчевий (Імпорт, Оцінка)
+BG_MAIN = "#2A2118"  # Темне дерево / Еспресо (основний фон)
+BG_CARD = "#3D3124"  # Кавовий / Тепле дерево (картки)
+BG_INPUT = "#1F1812" # Темний горіх (поля вводу)
+TEXT_MAIN = "#E8E2D9" # Світлий пергамент (основний текст)
+TEXT_MUTED = "#A89F91" # Приглушений бежево-сірий
+ACCENT = "#8B5A2B"    # Червоне дерево / Темна латунь (акцентні кнопки)
+ACCENT_HOVER = "#6B421C" # Темніший акцент для наведення
+DANGER = "#8B3A3A"    # Класичний бордовий / Цегляний (видалення, помилки)
+SUCCESS = "#4A6B48"   # Темно-зелений, як сукно на столі (успіх)
+WARNING = "#B8860B"   # Темне золото
 
 class BaseOverlay(QFrame):
     def __init__(self, parent):
         super().__init__(parent)
         self.hide()
-        self.setStyleSheet("background-color: rgba(15, 23, 42, 180);")
+        self.setStyleSheet("background-color: rgba(42, 33, 24, 190);")
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -37,7 +37,7 @@ class ToastOverlay(QLabel):
     def __init__(self, parent):
         super().__init__(parent)
         self.hide()
-        self.setStyleSheet("background-color: rgba(15, 23, 42, 180);")
+        self.setStyleSheet("background-color: rgba(42, 33, 24, 190);")
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setWordWrap(True)
         self.timer = QTimer(self)
@@ -46,7 +46,7 @@ class ToastOverlay(QLabel):
 
     def show_message(self, text, msg_type="error", duration=3000):
         self.setText(text)
-        bg_color = DANGER if msg_type == "error" else SUCCESS if msg_type == "success" else "3b82f6"
+        bg_color = DANGER if msg_type == "error" else SUCCESS if msg_type == "success" else ACCENT
         self.setStyleSheet(f"""
             QLabel {{
                 background-color: {bg_color}; color: white; padding: 12px 24px;
@@ -72,7 +72,7 @@ class ActionOverlay(BaseOverlay):
             self.setFixedSize(parent.size())
 
         self.card = QFrame(self)
-        self.card.setStyleSheet("background-color: #1e293b; border-radius: 12px; border: 1px solid #334155;")
+        self.card.setStyleSheet(f"background-color: {BG_CARD}; border-radius: 12px; border: 1px solid #544434;")
         self.card.setFixedSize(350, 180)
 
         card_layout = QVBoxLayout(self)
@@ -88,7 +88,7 @@ class ActionOverlay(BaseOverlay):
         self.no_btn = QPushButton("Скасувати")
         self.no_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.no_btn.setStyleSheet(
-            f"background-color: #475569; color: white; padding: 10px; border-radius: 6px; font-weight: bold;")
+            f"background-color: #5C4E40; color: {TEXT_MAIN}; padding: 10px; border-radius: 6px; font-weight: bold;")
 
         self.yes_btn = QPushButton("Підтвердити")
         self.yes_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -134,7 +134,7 @@ class NotesOverlay(BaseOverlay):
             self.setFixedSize(parent.size())
 
         card = QFrame(self)
-        card.setStyleSheet(f"background-color: {BG_CARD}; border-radius: 12px; border: 1px solid #334155;")
+        card.setStyleSheet(f"background-color: {BG_CARD}; border-radius: 12px; border: 1px solid #544434;")
         card.setFixedSize(500, 450)
 
         layout = QVBoxLayout(self)
@@ -314,7 +314,7 @@ class ShelfSettingsOverlay(BaseOverlay):
         self.panel.setStyleSheet(f"""
             QFrame {{
                 background-color: {BG_CARD}; 
-                border-left: 1px solid #334155; 
+                border-left: 1px solid #544434; 
             }}
         """)
         self.panel.setFixedWidth(420)
@@ -330,7 +330,7 @@ class ShelfSettingsOverlay(BaseOverlay):
                     QLineEdit, QSpinBox {{
                         background-color: {BG_INPUT}; 
                         color: {TEXT_MAIN}; 
-                        border: 1px solid #334155; 
+                        border: 1px solid #544434; 
                         border-radius: 6px; 
                         padding: 4px 8px; 
                         font-size: 14px;
@@ -417,13 +417,13 @@ class ShelfSettingsOverlay(BaseOverlay):
         self.toggle_stars_btn = QPushButton("Показати оцінки")
         self.toggle_stars_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.toggle_stars_btn.setStyleSheet(
-            f"background-color: {BG_INPUT}; border: 1px solid #334155; padding: 10px; border-radius: 6px; color: {TEXT_MAIN}; font-weight: bold;")
+            f"background-color: {BG_INPUT}; border: 1px solid #544434; padding: 10px; border-radius: 6px; color: {TEXT_MAIN}; font-weight: bold;")
         panel_layout.addWidget(self.toggle_stars_btn)
 
         self.bg_btn = QPushButton("Змінити фонову текстуру...")
         self.bg_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.bg_btn.setStyleSheet(
-            f"background-color: {BG_INPUT}; border: 1px solid #334155; padding: 10px; border-radius: 6px; color: {TEXT_MAIN}; font-weight: bold;")
+            f"background-color: {BG_INPUT}; border: 1px solid #544434; padding: 10px; border-radius: 6px; color: {TEXT_MAIN}; font-weight: bold;")
         self.bg_btn.clicked.connect(self.choose_bg)
         panel_layout.addWidget(self.bg_btn)
 
@@ -503,7 +503,7 @@ class ShelfCardWidget(QFrame):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.setStyleSheet(f"""
-            ShelfCardWidget {{ border: 2px solid #334155; border-radius: 8px; background: transparent; }}
+            ShelfCardWidget {{ border: 2px solid #544434; border-radius: 8px; background: transparent; }}
             ShelfCardWidget:hover {{ border: 2px solid {ACCENT}; }}
         """)
 
@@ -545,7 +545,7 @@ class SelectShelfOverlay(BaseOverlay):
         layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         card = QFrame(self)
-        card.setStyleSheet(f"background-color: {BG_CARD}; border-radius: 12px; border: 1px solid #334155;")
+        card.setStyleSheet(f"background-color: {BG_CARD}; border-radius: 12px; border: 1px solid #544434;")
         card.setFixedSize(650, 520)
         layout.addWidget(card)
 
@@ -568,7 +568,7 @@ class SelectShelfOverlay(BaseOverlay):
         cancel_btn = QPushButton("Закрити")
         cancel_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         cancel_btn.setStyleSheet(
-            "background-color: #475569; color: white; padding: 8px 20px; border-radius: 6px; font-weight: bold;")
+            "background-color: #5C4E40; color: white; padding: 8px 20px; border-radius: 6px; font-weight: bold;")
         cancel_btn.clicked.connect(self.hide)
         btn_layout.addWidget(cancel_btn)
         card_layout.addLayout(btn_layout)
@@ -616,7 +616,7 @@ class SelectShelfOverlay(BaseOverlay):
         add_card.setStyleSheet(f"""
             QFrame {{
                 background-color: {BG_INPUT};
-                border: 2px dashed #334155;
+                border: 2px dashed #544434;
                 border-radius: 8px;
             }}
             QFrame:hover {{ border: 2px dashed {ACCENT}; }}
@@ -640,7 +640,10 @@ class SelectShelfOverlay(BaseOverlay):
         col += 1
 
         for shelf in self.shelves_data:
-            bg_path = shelf.bg_image_path if shelf.bg_image_path else "views/background/shelf_bg.png"
+            if shelf.bg_image_path:
+                bg_path = shelf.bg_image_path
+            else:
+                bg_path = str(get_resource_path("views/background/shelf_bg.png"))
             bg_path = bg_path.replace("\\", "/")
 
             shelf_card = ShelfCardWidget(bg_path)
@@ -652,19 +655,19 @@ class SelectShelfOverlay(BaseOverlay):
             name_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
             name_lbl.setWordWrap(True)
             name_lbl.setStyleSheet(f"""
-                background-color: rgba(15, 23, 42, 0.85); 
-                color: {TEXT_MAIN}; 
-                padding: 4px; 
-                border-radius: 4px; 
-                font-size: 13px;
-                border: none;
-            """)
+                            background-color: rgba(42, 33, 24, 0.85); 
+                            color: {TEXT_MAIN}; 
+                            padding: 4px; 
+                            border-radius: 4px; 
+                            font-size: 13px;
+                            border: none;
+                        """)
 
             grid_info = QLabel(f"{shelf.row_count}x{shelf.columns_count}")
             grid_info.setAlignment(Qt.AlignmentFlag.AlignCenter)
             grid_info.setStyleSheet(
-                "background-color: rgba(15, 23, 42, 0.7); color: #94A3B8; font-size: 10px; border-radius: 3px; border: none;")
-
+                f"background-color: rgba(42, 33, 24, 0.7); color: {TEXT_MUTED}; font-size: 10px; border-radius: 3px; border: none;")
+            
             c_layout.addWidget(name_lbl)
             c_layout.addStretch()
             c_layout.addWidget(grid_info)
@@ -806,7 +809,7 @@ class BookDiaryWindow(QMainWindow):
     def _create_stat_card(title, color):
         card = QFrame()
         card.setStyleSheet(
-            f"background-color: {BG_CARD}; border: 1px solid #334155; border-radius: 8px; padding: 15px;")
+            f"background-color: {BG_CARD}; border: 1px solid #544434; border-radius: 8px; padding: 15px;")
         layout = QVBoxLayout(card)
         layout.addWidget(QLabel(f"<b style='font-size: 14px; color: #94A3B8;'>{title}:</b>"))
         val_lbl = QLabel("0")
@@ -962,7 +965,7 @@ class BookDiaryWindow(QMainWindow):
 
             cover_lbl = QLabel()
             cover_lbl.setFixedSize(60, 90)
-            cover_lbl.setStyleSheet(f"background-color: {BG_INPUT}; border: 1px solid #334155; border-radius: 4px;")
+            cover_lbl.setStyleSheet(f"background-color: {BG_INPUT}; border: 1px solid #544434; border-radius: 4px;")
             cover_lbl.setScaledContents(True)
 
             if r.cover_url:
@@ -984,7 +987,7 @@ class BookDiaryWindow(QMainWindow):
             year = getattr(r, 'published_year', 'Н/Д')
             pages = getattr(r, 'page_count', 'Н/Д')
             details_lbl = QLabel(
-                f"<span style='font-size: 12px; color: #64748B;'>Рік: {year} &nbsp;|&nbsp; Сторінок: {pages}</span>")
+                f"<span style='font-size: 12px; color: #9E9283;'>Рік: {year} &nbsp;|&nbsp; Сторінок: {pages}</span>")
 
             text_layout.addWidget(title_lbl)
             text_layout.addWidget(author_lbl)
@@ -1093,7 +1096,10 @@ class BookDiaryWindow(QMainWindow):
         if not shelf:
             return
 
-        bg_path = shelf.bg_image_path if shelf.bg_image_path else "views/background/shelf_bg.png"
+        if shelf.bg_image_path:
+            bg_path = shelf.bg_image_path
+        else:
+            bg_path = str(get_resource_path("views/background/shelf_bg.png"))
 
         if hasattr(self, 'grid_widget'):
             self.grid_widget.set_background(bg_path)
@@ -1139,8 +1145,8 @@ class BookDiaryWindow(QMainWindow):
         layout.addWidget(QLabel("<h2>Результати пошуку</h2>"))
         self.search_results_list = QListWidget()
         self.search_results_list.setStyleSheet(f"""
-            QListWidget {{ background-color: {BG_CARD}; border: 1px solid #334155; border-radius: 5px; }}
-            QListWidget::item {{ padding: 10px; border-bottom: 1px solid #334155; }}
+            QListWidget {{ background-color: {BG_CARD}; border: 1px solid #544434; border-radius: 5px; }}
+            QListWidget::item {{ padding: 10px; border-bottom: 1px solid #544434; }}
             QListWidget::item:selected {{ background-color: {ACCENT}; }}
         """)
         layout.addWidget(self.search_results_list)
@@ -1159,7 +1165,7 @@ class BookDiaryWindow(QMainWindow):
 
         frame = QFrame()
         frame.setStyleSheet(
-            f"QFrame {{ background-color: {BG_CARD}; border-radius: 12px; border: 1px solid #334155; }}")
+            f"QFrame {{ background-color: {BG_CARD}; border-radius: 12px; border: 1px solid #544434; }}")
         frame.setFixedSize(360, 380)
 
         shadow = QGraphicsDropShadowEffect()
@@ -1176,7 +1182,7 @@ class BookDiaryWindow(QMainWindow):
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         title.setStyleSheet(f"font-size: 24px; font-weight: bold; margin-bottom: 10px; color: {TEXT_MAIN};")
 
-        input_style = f"padding: 12px; font-size: 14px; border: 2px solid #334155; border-radius: 8px; background-color: {BG_INPUT}; color: {TEXT_MAIN};"
+        input_style = f"padding: 12px; font-size: 14px; border: 2px solid #544434; border-radius: 8px; background-color: {BG_INPUT}; color: {TEXT_MAIN};"
 
         self.login_username_input = QLineEdit()
         self.login_username_input.setPlaceholderText("Логін")
@@ -1191,11 +1197,11 @@ class BookDiaryWindow(QMainWindow):
         self.login_password_input.setStyleSheet(input_style)
 
         self.toggle_pwd_btn = QPushButton()
-        self.toggle_pwd_btn.setIcon(QIcon("views/icons/eye.svg"))
+        self.toggle_pwd_btn.setIcon(QIcon(str(get_resource_path("views/icons/eye.svg"))))
         self.toggle_pwd_btn.setFixedSize(45, 45)
         self.toggle_pwd_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.toggle_pwd_btn.setStyleSheet(
-            f"background-color: {BG_INPUT}; border: 2px solid #334155; border-radius: 8px;")
+            f"background-color: {BG_INPUT}; border: 2px solid #544434; border-radius: 8px;")
         self.toggle_pwd_btn.clicked.connect(self.toggle_password_visibility)
 
         pwd_layout.addWidget(self.login_password_input)
@@ -1225,10 +1231,10 @@ class BookDiaryWindow(QMainWindow):
     def toggle_password_visibility(self):
         if self.login_password_input.echoMode() == QLineEdit.EchoMode.Password:
             self.login_password_input.setEchoMode(QLineEdit.EchoMode.Normal)
-            self.toggle_pwd_btn.setIcon(QIcon("views/icons/eye-off.svg"))
+            self.toggle_pwd_btn.setIcon(QIcon(str(get_resource_path("views/icons/eye-off.svg"))))
         else:
             self.login_password_input.setEchoMode(QLineEdit.EchoMode.Password)
-            self.toggle_pwd_btn.setIcon(QIcon("views/icons/eye.svg"))
+            self.toggle_pwd_btn.setIcon(QIcon(str(get_resource_path("views/icons/eye.svg"))))
 
     def create_main_app_page(self):
         page = QWidget()
@@ -1248,8 +1254,8 @@ class BookDiaryWindow(QMainWindow):
 
         self.tabs = QTabWidget()
         self.tabs.setStyleSheet(f"""
-            QTabWidget::pane {{ border: 1px solid #334155; border-radius: 5px; top: -1px; }}
-            QTabBar::tab {{ background-color: {BG_CARD}; color: {TEXT_MUTED}; padding: 10px 20px; border: 1px solid #334155; border-top-left-radius: 5px; border-top-right-radius: 5px; margin-right: 2px; }}
+            QTabWidget::pane {{ border: 1px solid #544434; border-radius: 5px; top: -1px; }}
+            QTabBar::tab {{ background-color: {BG_CARD}; color: {TEXT_MUTED}; padding: 10px 20px; border: 1px solid #544434; border-top-left-radius: 5px; border-top-right-radius: 5px; margin-right: 2px; }}
             QTabBar::tab:selected {{ background-color: {ACCENT}; color: white; border: none; }}
         """)
 
@@ -1269,7 +1275,7 @@ class BookDiaryWindow(QMainWindow):
         self.search_input = QLineEdit()
         self.search_input.setPlaceholderText("Введіть назву книги або автора для пошуку...")
         self.search_input.setStyleSheet(
-            f"padding: 8px; font-size: 14px; background-color: {BG_INPUT}; border: 1px solid #334155; border-radius: 5px; color: {TEXT_MAIN};")
+            f"padding: 8px; font-size: 14px; background-color: {BG_INPUT}; border: 1px solid #544434; border-radius: 5px; color: {TEXT_MAIN};")
 
         self.search_btn = QPushButton("Пошук")
         self.search_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1284,7 +1290,7 @@ class BookDiaryWindow(QMainWindow):
         layout.addWidget(QLabel("<h2>Зараз читаю</h2>"))
 
         reading_frame = QFrame()
-        reading_frame.setStyleSheet(f"background-color: {BG_CARD}; border-radius: 8px; border: 1px solid #334155;")
+        reading_frame.setStyleSheet(f"background-color: {BG_CARD}; border-radius: 8px; border: 1px solid #544434;")
         reading_layout = QHBoxLayout()
         reading_layout.setContentsMargins(15, 15, 15, 15)
 
@@ -1306,10 +1312,10 @@ class BookDiaryWindow(QMainWindow):
         self.notes_input.setPlaceholderText("Додайте нотатку або цитату...")
         self.notes_input.setMaximumHeight(60)
         self.notes_input.setStyleSheet(
-            f"background-color: {BG_INPUT}; border: 1px solid #334155; border-radius: 5px; padding: 5px; color: {TEXT_MAIN};")
+            f"background-color: {BG_INPUT}; border: 1px solid #544434; border-radius: 5px; padding: 5px; color: {TEXT_MAIN};")
 
         btn_row = QHBoxLayout()
-        btn_style = f"background-color: {BG_INPUT}; border: 1px solid #334155; color: {TEXT_MAIN}; padding: 8px; border-radius: 5px;"
+        btn_style = f"background-color: {BG_INPUT}; border: 1px solid #544434; color: {TEXT_MAIN}; padding: 8px; border-radius: 5px;"
 
         self.page_input = QLineEdit()
         self.page_input.setPlaceholderText("Стор.")
@@ -1354,7 +1360,7 @@ class BookDiaryWindow(QMainWindow):
         self.unread_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.unread_list.customContextMenuRequested.connect(self.show_queue_context_menu)
         self.unread_list.setStyleSheet(
-            f"QListWidget {{ background-color: {BG_CARD}; border: 1px solid #334155; border-radius: 5px; font-size: 14px; padding: 5px; }} QListWidget::item:selected {{ background-color: {ACCENT}; border-radius: 3px; }}")
+            f"QListWidget {{ background-color: {BG_CARD}; border: 1px solid #544434; border-radius: 5px; font-size: 14px; padding: 5px; }} QListWidget::item:selected {{ background-color: {ACCENT}; border-radius: 3px; }}")
         layout.addWidget(self.unread_list)
 
         tab.setLayout(layout)
@@ -1372,14 +1378,14 @@ class BookDiaryWindow(QMainWindow):
         self.select_shelf_btn = QPushButton("Полиця: Не обрано ▼")
         self.select_shelf_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.select_shelf_btn.setStyleSheet(
-            f"background-color: {BG_CARD}; color: {TEXT_MAIN}; border: 1px solid #334155; border-radius: 5px; padding: 6px 15px; font-weight: bold;")
+            f"background-color: {BG_CARD}; color: {TEXT_MAIN}; border: 1px solid #544434; border-radius: 5px; padding: 6px 15px; font-weight: bold;")
         top_bar.addWidget(self.select_shelf_btn)
 
         top_bar.addStretch()
         self.shelf_settings_btn = QPushButton("Налаштування")
         self.shelf_settings_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.shelf_settings_btn.setStyleSheet(
-            f"background-color: {BG_CARD}; color: {TEXT_MAIN}; border: 1px solid #334155; border-radius: 5px; padding: 6px 12px; font-weight: bold;")
+            f"background-color: {BG_CARD}; color: {TEXT_MAIN}; border: 1px solid #544434; border-radius: 5px; padding: 6px 12px; font-weight: bold;")
         top_bar.addWidget(self.shelf_settings_btn)
         layout.addLayout(top_bar)
 
@@ -1407,7 +1413,7 @@ class BookDiaryWindow(QMainWindow):
         self.detail_back_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.detail_back_btn.setFixedSize(180, 35)
         self.detail_back_btn.setStyleSheet(
-            f"font-weight: bold; background-color: {BG_CARD}; border: 1px solid #334155; border-radius: 4px; color: {TEXT_MAIN};")
+            f"font-weight: bold; background-color: {BG_CARD}; border: 1px solid #544434; border-radius: 4px; color: {TEXT_MAIN};")
         self.detail_back_btn.clicked.connect(self.go_back)
         layout.addWidget(self.detail_back_btn)
         layout.addSpacing(15)
@@ -1442,7 +1448,7 @@ class BookDiaryWindow(QMainWindow):
         self.detail_rating = QComboBox()
         self.detail_rating.addItems(["Без оцінки", "★ (1)", "★★ (2)", "★★★ (3)", "★★★★ (4)", "★★★★★ (5)"])
         self.detail_rating.setStyleSheet(
-            f"background-color: {BG_INPUT}; color: {WARNING}; border: 1px solid #334155; border-radius: 4px; padding: 4px;")
+            f"background-color: {BG_INPUT}; color: {WARNING}; border: 1px solid #544434; border-radius: 4px; padding: 4px;")
         rating_layout.addWidget(self.detail_rating)
         rating_layout.addStretch()
 
@@ -1464,8 +1470,8 @@ class BookDiaryWindow(QMainWindow):
 
         self.details_tabs = QTabWidget()
         self.details_tabs.setStyleSheet(f"""
-            QTabWidget::pane {{ border: 1px solid #334155; border-radius: 5px; }}
-            QTabBar::tab {{ background-color: {BG_CARD}; color: {TEXT_MUTED}; padding: 8px 15px; border: 1px solid #334155; }}
+            QTabWidget::pane {{ border: 1px solid #544434; border-radius: 5px; }}
+            QTabBar::tab {{ background-color: {BG_CARD}; color: {TEXT_MUTED}; padding: 8px 15px; border: 1px solid #544434; }}
             QTabBar::tab:selected {{ background-color: {ACCENT}; color: white; }}
         """)
 
@@ -1504,7 +1510,7 @@ class BookDiaryWindow(QMainWindow):
         self.local_search_input = QLineEdit()
         self.local_search_input.setPlaceholderText("Пошук по списку (назва або автор)...")
         self.local_search_input.setStyleSheet(
-            f"padding: 8px; background-color: {BG_INPUT}; border: 1px solid #334155; border-radius: 5px; color: {TEXT_MAIN};")
+            f"padding: 8px; background-color: {BG_INPUT}; border: 1px solid #544434; border-radius: 5px; color: {TEXT_MAIN};")
         tools_layout.addWidget(self.local_search_input)
 
         self.sort_combo = QComboBox()
@@ -1515,7 +1521,7 @@ class BookDiaryWindow(QMainWindow):
             "Прогрес (Найбільший)", "Прогрес (Найменший)"
         ])
         self.sort_combo.setStyleSheet(
-            f"background-color: {BG_INPUT}; color: {TEXT_MAIN}; border: 1px solid #334155; border-radius: 5px; padding: 6px;")
+            f"background-color: {BG_INPUT}; color: {TEXT_MAIN}; border: 1px solid #544434; border-radius: 5px; padding: 6px;")
         tools_layout.addWidget(self.sort_combo)
 
         layout.addLayout(tools_layout)
@@ -1523,8 +1529,8 @@ class BookDiaryWindow(QMainWindow):
         self.all_books_list = QListWidget()
         self.all_books_list.setIconSize(QSize(50, 75))
         self.all_books_list.setStyleSheet(f"""
-            QListWidget {{ background-color: {BG_CARD}; border: 1px solid #334155; border-radius: 5px; font-size: 14px; padding: 5px; }}
-            QListWidget::item {{ padding: 10px; border-bottom: 1px solid #334155; }}
+            QListWidget {{ background-color: {BG_CARD}; border: 1px solid #544434; border-radius: 5px; font-size: 14px; padding: 5px; }}
+            QListWidget::item {{ padding: 10px; border-bottom: 1px solid #544434; }}
             QListWidget::item:selected {{ background-color: {ACCENT}; border-radius: 3px; }}
         """)
         layout.addWidget(self.all_books_list)
@@ -1551,7 +1557,7 @@ class BookDiaryWindow(QMainWindow):
 
         stats_grid = QGridLayout()
         stats_grid.setSpacing(15)
-        card_style = f"background-color: {BG_CARD}; border: 1px solid #334155; border-radius: 8px; padding: 15px;"
+        card_style = f"background-color: {BG_CARD}; border: 1px solid #544434; border-radius: 8px; padding: 15px;"
 
         self.card_total_books = QFrame()
         self.card_total_books.setStyleSheet(card_style)
@@ -1594,7 +1600,7 @@ class BookDiaryWindow(QMainWindow):
         self.refresh_stats_btn = QPushButton("Оновити статистику")
         self.refresh_stats_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.refresh_stats_btn.setStyleSheet(
-            f"background-color: {BG_INPUT}; border: 1px solid #334155; color: {TEXT_MAIN}; padding: 10px; border-radius: 5px;")
+            f"background-color: {BG_INPUT}; border: 1px solid #544434; color: {TEXT_MAIN}; padding: 10px; border-radius: 5px;")
         layout.addWidget(self.refresh_stats_btn)
 
         layout.addSpacing(10)

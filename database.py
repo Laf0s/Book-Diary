@@ -20,7 +20,6 @@ class DatabaseCore:
         return conn
 
 class DatabaseInitializer:
-    """Відповідає виключно за створення схем БД (SRP)."""
     @staticmethod
     def init_master_db(core: DatabaseCore):
         with closing(core.get_connection()) as conn:
@@ -66,7 +65,7 @@ class DatabaseInitializer:
 
 class AuthManager:
     def __init__(self):
-        self.core = DatabaseCore("data/master.db")
+        self.core = DatabaseCore("master.db")
         DatabaseInitializer.init_master_db(self.core)
 
     @staticmethod

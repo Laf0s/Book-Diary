@@ -6,3 +6,6 @@ covers/
 *.db
 *.log
 *.json
+build/
+dist/
+*.spec

@@ -3,15 +3,27 @@ import requests
 import logging
 import shutil
 import json
+import sys
 
 logger = logging.getLogger(__name__)
 
 
+def get_resource_path(relative_path: str = "") -> Path:
+    base_path = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent.parent))
+    return base_path / relative_path
+
+
+def get_app_data_path() -> Path:
+    if getattr(sys, 'frozen', False):
+        return Path(sys.executable).parent
+    else:
+        return Path(__file__).resolve().parent.parent
+
 class FileService:
-    BASE_DIR = Path(__file__).resolve().parent.parent
-    COVERS_DIR = BASE_DIR / "covers"
-    SHELVES_DIR = BASE_DIR / "views" / "background"
-    DATABASE_DIR = BASE_DIR / "data"
+    APP_DATA_DIR = get_app_data_path()
+    COVERS_DIR = APP_DATA_DIR / "covers"
+    SHELVES_DIR = APP_DATA_DIR / "views" / "background"
+    DATABASE_DIR = APP_DATA_DIR / "data"
     SESSION_FILE = DATABASE_DIR / "session.json"
 
     ALLOWED_IMAGE_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp'}
@@ -121,7 +133,6 @@ class FileService:
     @classmethod
     def prepare_db_path(cls, db_filename: str) -> Path:
         db_path = Path(db_filename)
-        if "data" not in db_path.parts:
-            db_path = cls.DATABASE_DIR / db_path.name
+        db_path = cls.DATABASE_DIR / db_path.name
         db_path.parent.mkdir(parents=True, exist_ok=True)
         return db_path

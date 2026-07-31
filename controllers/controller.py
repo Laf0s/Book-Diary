@@ -506,12 +506,12 @@ class AppController:
         new_shelf = Shelf(
             name="Нова полиця",
             row_count=4,
-            columns_count=4,
+            columns_count=7,
             bg_image_path="",
-            padding_top=40,
+            padding_top=50,
             padding_left=40,
-            row_spacing=15,
-            col_spacing=15
+            row_spacing=45,
+            col_spacing=25
         )
 
         if self.shelf_repo.add_shelf(new_shelf):
