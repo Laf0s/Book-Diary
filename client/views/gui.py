@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QMainWindow, QWidget, QLineEdit, QListWidget,
 from PyQt6.QtGui import QFont, QColor, QIcon, QPixmap, QPainter, QPainterPath
 from PyQt6.QtCore import QSize, QTimer, Qt, QEventLoop
 from views.cards import DraggableBookCard
-from utils.utils import FileService, get_resource_path
+from client.utils.utils import FileService, get_resource_path
 
 BG_MAIN = "#2A2118"  # Темне дерево / Еспресо (основний фон)
 BG_CARD = "#3D3124"  # Кавовий / Тепле дерево (картки)

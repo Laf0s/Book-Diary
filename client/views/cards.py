@@ -1,4 +1,4 @@
-from utils.utils import FileService
+from client.utils.utils import FileService
 from PyQt6.QtWidgets import QFrame, QLabel, QVBoxLayout
 from PyQt6.QtGui import QDrag, QPixmap
 from PyQt6.QtCore import Qt, pyqtSignal, QMimeData

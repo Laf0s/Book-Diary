@@ -1,5 +1,5 @@
 import logging
-from utils.utils import FileService
+from client.utils.utils import FileService
 
 logger = logging.getLogger(__name__)
 

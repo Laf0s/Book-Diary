@@ -3,7 +3,7 @@ import logging
 import os
 from dotenv import load_dotenv
 from PyQt6.QtWidgets import QApplication
-from controllers.controller import AppController
+from client.controllers.controller import AppController
 
 
 def setup_logging():
@@ -11,7 +11,7 @@ def setup_logging():
         level=logging.INFO,
         format="%(asctime)s - %(levelname)s - %(message)s",
         handlers=[
-            logging.FileHandler("app.log", encoding="utf-8"),
+            logging.FileHandler("../app.log", encoding="utf-8"),
             logging.StreamHandler(sys.stdout)
         ]
     )

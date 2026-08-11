@@ -1,12 +1,11 @@
 import requests
 import logging
 import json
-
+import uuid
 from bs4 import BeautifulSoup
-
-from models.models import Book
-from api_base import BaseBookService
+from services.api_base import BaseBookService
 from concurrent.futures import ThreadPoolExecutor
+from core.config import settings
 
 
 logger = logging.getLogger(__name__)
@@ -94,9 +93,9 @@ class KsdPageParser:
 
 class KsdBooksService(BaseBookService):
     def __init__(self):
-        self.base_url = "https://ksd.ua"
+        self.base_url = settings.KSD_BASE_URL
         self.headers = {
-            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36..."
+            "User-Agent": settings.DEFAULT_USER_AGENT
         }
 
     def _get_soup(self, url: str) -> BeautifulSoup | None:
@@ -108,7 +107,7 @@ class KsdBooksService(BaseBookService):
             logger.error(f"Помилка мережі для {url}: {e}")
             return None
 
-    def search_book(self, query: str, max_results: int = 5) -> list[Book]:
+    def search_book(self, query: str, max_results: int = 5) -> list[dict]:
         search_url = f"{self.base_url}/search/text={query}"
         soup = self._get_soup(search_url)
         if not soup: return []
@@ -131,24 +130,10 @@ class KsdBooksService(BaseBookService):
                 try:
                     details = KsdPageParser.extract_book_details(book_soup, self.base_url)
 
-                    books.append(Book(
-                        title=details["title"],
-                        authors=details["author"],
-                        page_count=details["page_count"],
-                        description=details["description"],
-                        publisher=details["publisher"],
-                        isbn=details["isbn"],
-                        published_year=details["published_year"],
-                        genres=details["genres"],
-                        cover_url=details["cover_url"],
-                        google_id=details["google_id"],
-                        language=details["language"],
-                        info_link=link,
-                        series=details["series"],
-                        translators=details["translators"],
-                        author_info=details["author_info"]
+                    details["id"] = str(uuid.uuid4())
+                    details["info_link"] = link
 
-                    ))
+                    books.append(details)
                 except Exception as e:
                     logger.error(f"Помилка обробки книги: {e}", exc_info=True)
 
