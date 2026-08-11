@@ -1,14 +1,18 @@
-from fastapi import APIRouter, HTTPException, status, Header
-from db.repository import AuthManager
+from fastapi import APIRouter, HTTPException, status, Header, Depends
+from db.repository import AuthManager, DatabaseCore
+from core.config import settings
 from schemas.user_schema import UserRegister, UserLogin, UserResponse, UserUpdate
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
-auth_manager = AuthManager()
+# Залежність (Dependency), яка гарантує, що база створюється ТІЛЬКИ під час запиту
+def get_auth_manager() -> AuthManager:
+    core = DatabaseCore(settings.DB_NAME)
+    return AuthManager(core)
 
 
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
-def register(user_data: UserRegister):
+def register(user_data: UserRegister, auth_manager: AuthManager = Depends(get_auth_manager)):
     user_id = auth_manager.register(user_data.username, user_data.password)
 
     if not user_id:
@@ -21,7 +25,7 @@ def register(user_data: UserRegister):
 
 
 @router.post("/login", response_model=UserResponse)
-def login(user_data: UserLogin):
+def login(user_data: UserLogin, auth_manager: AuthManager = Depends(get_auth_manager)):
     user_id = auth_manager.login(user_data.username, user_data.password)
 
     if not user_id:
@@ -36,7 +40,8 @@ def login(user_data: UserLogin):
 @router.patch("/user", response_model=UserResponse)
 def update_user(
         update_data: UserUpdate,
-        user_id: str = Header(alias="User-Id")
+        user_id: str = Header(alias="User-Id"),
+        auth_manager: AuthManager = Depends(get_auth_manager)
 ):
     update_dict = update_data.model_dump(exclude_unset=True)
 
@@ -46,7 +51,7 @@ def update_user(
             detail="Не передано жодного поля для оновлення"
         )
 
-    success = auth_manager.update_user(user_id, update_data.username, update_data.password)
+    success = auth_manager.update_user(user_id, update_dict)
 
     if not success:
         raise HTTPException(
@@ -60,8 +65,12 @@ def update_user(
 
     return updated_user
 
+
 @router.delete("/user", status_code=status.HTTP_204_NO_CONTENT)
-def delete_user(user_id: str = Header(alias="User-Id")):
+def delete_user(
+        user_id: str = Header(alias="User-Id"),
+        auth_manager: AuthManager = Depends(get_auth_manager)
+):
     existing_user = auth_manager.get_user(user_id)
     if not existing_user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Користувача не знайдено")

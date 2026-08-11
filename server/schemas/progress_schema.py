@@ -13,7 +13,6 @@ class ProgressBase(BaseModel):
     notes: str = ""
 
 class ProgressCreate(ProgressBase):
-    id: str
     book_id: str
 
 class ProgressUpdate(BaseModel):

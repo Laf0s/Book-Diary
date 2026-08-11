@@ -18,7 +18,7 @@ class BookBase(BaseModel):
     author_info: str = ""
 
 class BookCreate(BookBase):
-    id: str
+    pass
 
 class BookResponse(BookBase):
     id: str

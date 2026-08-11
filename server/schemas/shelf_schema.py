@@ -15,7 +15,7 @@ class ShelfBase(BaseModel):
     card_height: int = 140
 
 class ShelfCreate(ShelfBase):
-    id: str
+    pass
 
 class ShelfResponse(ShelfBase):
     id: str

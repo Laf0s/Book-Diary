@@ -8,6 +8,7 @@ from db.repository import DatabaseCore, DatabaseInitializer
 from core.config import settings
 import logging
 import sys
+from contextlib import asynccontextmanager
 
 def setup_logging():
     logging.basicConfig(
@@ -22,13 +23,13 @@ setup_logging()
 logger = logging.getLogger(__name__)
 logger.info("Запуск програми 'Щоденник Читача'...")
 
-app = FastAPI(title=settings.APP_NAME, version=settings.APP_VERSION)
-
-@app.on_event("startup")
-def startup_event():
-    core = DatabaseCore("master.db")
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    core = DatabaseCore(settings.DB_NAME)
     DatabaseInitializer.init_master_db(core)
-    print("Таблиці бази даних успішно створено/перевірено!")
+    yield
+app = FastAPI(title=settings.APP_NAME, version=settings.APP_VERSION, lifespan=lifespan)
+
 
 app.include_router(books_router)
 app.include_router(progress_router)

@@ -70,9 +70,8 @@ class DatabaseInitializer:
 
 
 class AuthManager:
-    def __init__(self):
-        self.core = DatabaseCore("master.db")
-        DatabaseInitializer.init_master_db(self.core)
+    def __init__(self, core: DatabaseCore):
+        self.core = core
 
     @staticmethod
     def _hash_password(password: str) -> str:
