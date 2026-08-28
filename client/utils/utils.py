@@ -1,30 +1,31 @@
-from pathlib import Path
 import requests
 import logging
 import shutil
 import json
 import sys
+from pathlib import Path
+import os
 
 logger = logging.getLogger(__name__)
 
 
-def get_resource_path(relative_path: str = "") -> Path:
-    base_path = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent.parent))
-    return base_path / relative_path
+def get_client_data_path() -> Path:
 
-
-def get_app_data_path() -> Path:
     if getattr(sys, 'frozen', False):
-        return Path(sys.executable).parent
+        base_dir = Path(sys.executable).parent
     else:
-        return Path(__file__).resolve().parent.parent
+        base_dir = Path(__file__).resolve().parent.parent.parent
+
+    data_dir = base_dir / "client_data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    return data_dir
+
 
 class FileService:
-    APP_DATA_DIR = get_app_data_path()
+    APP_DATA_DIR = get_client_data_path()
     COVERS_DIR = APP_DATA_DIR / "covers"
-    SHELVES_DIR = APP_DATA_DIR / "views" / "background"
-    DATABASE_DIR = APP_DATA_DIR / "data"
-    SESSION_FILE = DATABASE_DIR / "session.json"
+    SHELVES_DIR = APP_DATA_DIR / "shelf_backgrounds"
+    SESSION_FILE = APP_DATA_DIR / "session.json"
 
     ALLOWED_IMAGE_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp'}
 
@@ -33,7 +34,7 @@ class FileService:
         if not url:
             return None
         try:
-            headers = {"User-Agent": "BookDiaryApp/1.0"}
+            headers = {"User-Agent": "BookDiaryClient/1.0"}
             res = requests.get(url, headers=headers, timeout=5)
             res.raise_for_status()
             return res.content
@@ -43,18 +44,24 @@ class FileService:
 
     @classmethod
     def download_cover(cls, url: str, book_id: str) -> str:
-        image_bytes = cls.fetch_image_bytes(url)
-        if not image_bytes:
+        if not url:
             return ""
 
         cls.COVERS_DIR.mkdir(parents=True, exist_ok=True)
+
         clean_url = url.split("?")[0]
         extension = Path(clean_url).suffix.lower()
-
         if extension not in cls.ALLOWED_IMAGE_EXTENSIONS:
             extension = '.jpg'
 
         filepath = cls.COVERS_DIR / f"{book_id}{extension}"
+
+        if filepath.exists():
+            return str(filepath)
+
+        image_bytes = cls.fetch_image_bytes(url)
+        if not image_bytes:
+            return ""
 
         try:
             filepath.write_bytes(image_bytes)
@@ -62,30 +69,6 @@ class FileService:
         except OSError as e:
             logger.error(f"Помилка збереження обкладинки для книги {book_id}: {e}")
             return ""
-
-    @staticmethod
-    def backup_database(current_db_path: Path, backup_path: Path) -> bool:
-        try:
-            shutil.copy2(current_db_path, backup_path)
-            return True
-        except OSError as e:
-            logger.error(f"Помилка створення резервної копії бази даних: {e}")
-            return False
-
-    @staticmethod
-    def restore_database(backup_path: Path, target_db_path: Path) -> bool:
-        try:
-            shutil.copy2(backup_path, target_db_path)
-            return True
-        except OSError as e:
-            logger.error(f"Помилка відновлення бази даних: {e}")
-            return False
-
-    @staticmethod
-    def file_exists(path: Path | str) -> bool:
-        if not path:
-            return False
-        return Path(path).is_file()
 
     @classmethod
     def save_shelf_background(cls, source_path: Path | str, shelf_id: str) -> str:
@@ -110,29 +93,31 @@ class FileService:
             return ""
 
     @staticmethod
-    def save_json(file_path: Path, data: dict) -> bool:
+    def save_session(data: dict) -> bool:
         try:
-            file_path.parent.mkdir(parents=True, exist_ok=True)
-            file_path.write_text(json.dumps(data, ensure_ascii=False, indent=4), encoding="utf-8")
+            FileService.SESSION_FILE.parent.mkdir(parents=True, exist_ok=True)
+            FileService.SESSION_FILE.write_text(
+                json.dumps(data, ensure_ascii=False, indent=4),
+                encoding="utf-8"
+            )
             return True
         except (OSError, TypeError) as e:
-            logger.error(f"Помилка збереження JSON у {file_path}: {e}")
+            logger.error(f"Помилка збереження сесії: {e}")
             return False
 
     @staticmethod
-    def load_json(file_path: Path) -> dict | None:
-        if not file_path.is_file():
+    def load_session() -> dict | None:
+        if not FileService.SESSION_FILE.is_file():
             return None
         try:
-            content = file_path.read_text(encoding="utf-8")
+            content = FileService.SESSION_FILE.read_text(encoding="utf-8")
             return json.loads(content)
         except (json.JSONDecodeError, OSError) as e:
-            logger.warning(f"Помилка читання JSON з {file_path}: {e}")
+            logger.warning(f"Помилка читання сесії: {e}")
             return None
 
-    @classmethod
-    def prepare_db_path(cls, db_filename: str) -> Path:
-        db_path = Path(db_filename)
-        db_path = cls.DATABASE_DIR / db_path.name
-        db_path.parent.mkdir(parents=True, exist_ok=True)
-        return db_path
+    @staticmethod
+    def file_exists(file_path: str) -> bool:
+        if not file_path:
+            return False
+        return os.path.exists(file_path)

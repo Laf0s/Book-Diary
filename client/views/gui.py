@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QMainWindow, QWidget, QLineEdit, QListWidget,
 from PyQt6.QtGui import QFont, QColor, QIcon, QPixmap, QPainter, QPainterPath
 from PyQt6.QtCore import QSize, QTimer, Qt, QEventLoop
 from views.cards import DraggableBookCard
-from client.utils.utils import FileService, get_resource_path
+from utils.utils import FileService
 
 BG_MAIN = "#2A2118"  # Темне дерево / Еспресо (основний фон)
 BG_CARD = "#3D3124"  # Кавовий / Тепле дерево (картки)
@@ -642,8 +642,7 @@ class SelectShelfOverlay(BaseOverlay):
         for shelf in self.shelves_data:
             if shelf.bg_image_path:
                 bg_path = shelf.bg_image_path
-            else:
-                bg_path = str(get_resource_path("views/background/shelf_bg.png"))
+
             bg_path = bg_path.replace("\\", "/")
 
             shelf_card = ShelfCardWidget(bg_path)
@@ -864,9 +863,9 @@ class BookDiaryWindow(QMainWindow):
         self.delete_btn.clicked.connect(kwargs['delete_book'])
 
         self.detail_remove_btn.clicked.connect(kwargs['remove_from_shelf'])
-        self.refresh_stats_btn.clicked.connect(kwargs['refresh_stats'])
-        self.export_btn.clicked.connect(kwargs['export_db'])
-        self.import_btn.clicked.connect(kwargs['import_db'])
+        #self.refresh_stats_btn.clicked.connect(kwargs['refresh_stats'])
+        #self.export_btn.clicked.connect(kwargs['export_db'])
+        #self.import_btn.clicked.connect(kwargs['import_db'])
 
         self.local_search_input.textChanged.connect(kwargs['search_text_changed'])
         self.sort_combo.currentTextChanged.connect(kwargs['sort_changed'])
@@ -1098,8 +1097,7 @@ class BookDiaryWindow(QMainWindow):
 
         if shelf.bg_image_path:
             bg_path = shelf.bg_image_path
-        else:
-            bg_path = str(get_resource_path("views/background/shelf_bg.png"))
+
 
         if hasattr(self, 'grid_widget'):
             self.grid_widget.set_background(bg_path)
@@ -1197,7 +1195,6 @@ class BookDiaryWindow(QMainWindow):
         self.login_password_input.setStyleSheet(input_style)
 
         self.toggle_pwd_btn = QPushButton()
-        self.toggle_pwd_btn.setIcon(QIcon(str(get_resource_path("views/icons/eye.svg"))))
         self.toggle_pwd_btn.setFixedSize(45, 45)
         self.toggle_pwd_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.toggle_pwd_btn.setStyleSheet(
@@ -1231,10 +1228,8 @@ class BookDiaryWindow(QMainWindow):
     def toggle_password_visibility(self):
         if self.login_password_input.echoMode() == QLineEdit.EchoMode.Password:
             self.login_password_input.setEchoMode(QLineEdit.EchoMode.Normal)
-            self.toggle_pwd_btn.setIcon(QIcon(str(get_resource_path("views/icons/eye-off.svg"))))
         else:
             self.login_password_input.setEchoMode(QLineEdit.EchoMode.Password)
-            self.toggle_pwd_btn.setIcon(QIcon(str(get_resource_path("views/icons/eye.svg"))))
 
     def create_main_app_page(self):
         page = QWidget()

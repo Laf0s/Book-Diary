@@ -1,11 +1,13 @@
 venv/
 __pycache__/
 .idea/
-.env
-covers/
+server/.env
+server/covers/
 *.db
 *.log
 *.json
 build/
 dist/
 *.spec
+server/db/data/
+*.coverage

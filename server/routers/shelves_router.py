@@ -1,19 +1,22 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Header
-from db.repository import DatabaseCore, ShelfRepository
-from schemas.shelf_schema import ShelfCreate, ShelfUpdate, ShelfResponse
-from core.config import settings
 import uuid
+from fastapi import APIRouter, Depends, HTTPException, status, Header
+
+
+from server.db.connection import DatabaseCore
+from server.db.repository.shelf_repository import ShelfRepository
+from server.schemas.shelf_schema import ShelfCreate, ShelfUpdate, ShelfDetailResponse, ShelfSummaryResponse
+from server.core.config import settings
 
 
 router = APIRouter(prefix="/shelves", tags=["Shelves"])
 
 
 def get_shelf_repo() -> ShelfRepository:
-    core = DatabaseCore(settings.DB_NAME)
+    core = DatabaseCore(str(settings.db_path))
     return ShelfRepository(core)
 
 
-@router.post("/", response_model=ShelfResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/", response_model=ShelfDetailResponse, status_code=status.HTTP_201_CREATED)
 def add_shelf(
         shelf: ShelfCreate,
         user_id: str = Header(alias="User-Id"),
@@ -38,7 +41,7 @@ def add_shelf(
     return created_shelf
 
 
-@router.get("/", response_model=list[ShelfResponse])
+@router.get("/", response_model=list[ShelfSummaryResponse])
 def get_shelves(
         user_id: str = Header(alias="User-Id"),
         repo: ShelfRepository = Depends(get_shelf_repo)
@@ -46,7 +49,7 @@ def get_shelves(
     return repo.get_all_shelves(user_id)
 
 
-@router.get("/{shelf_id}", response_model=ShelfResponse)
+@router.get("/{shelf_id}", response_model=ShelfDetailResponse)
 def get_shelf(
         shelf_id: str,
         user_id: str = Header(alias="User-Id"),
@@ -58,7 +61,7 @@ def get_shelf(
     return shelf
 
 
-@router.patch("/{shelf_id}", response_model=ShelfResponse)
+@router.patch("/{shelf_id}", response_model=ShelfDetailResponse)
 def update_shelf(
         shelf_id: str,
         shelf_data: ShelfUpdate,

@@ -1,4 +1,3 @@
-import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
@@ -26,6 +25,8 @@ class Book:
     last_interaction: str = ""
     in_queue: int = 1
     read_count: int = 0
+    format: str = "paperback"
+    status: str = "planned"
 
     rating: int = 0
     current_page: int = 0
@@ -34,7 +35,7 @@ class Book:
     grid_row: int = -1
     grid_col: int = -1
 
-    id: str = field(default_factory=lambda: uuid.uuid4().hex[:8])
+    id: str = ""
 
     @property
     def page_progress_percent(self) -> float:
@@ -85,9 +86,9 @@ class DailyProgress:
     notes: str = ""
     entry_type: str = EntryType.PROGRESS.value
 
-    timestamp: datetime = field(default_factory=datetime.now)
+    timestamp: str = field(default_factory=lambda: datetime.now().isoformat())
 
-    id: str = field(default_factory=lambda: uuid.uuid4().hex[:8])
+    id: str = ""
 
 @dataclass
 class Shelf:
@@ -106,4 +107,4 @@ class Shelf:
     card_width: int = 110
     card_height: int = 140
 
-    id: str = field(default_factory=lambda: uuid.uuid4().hex[:8])
+    id: str = ""

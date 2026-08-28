@@ -2,22 +2,25 @@ import os
 import pytest
 from fastapi.testclient import TestClient
 import uuid
+from pathlib import Path
 
-from core.config import settings
-settings.DB_NAME = "test.db"
+from server.core.config import settings
 
-from main_server import app
-from db.repository import DatabaseCore, DatabaseInitializer
+settings.db_path = Path(__file__).resolve().parent / "test.db"
+
+from server.main_server import app
+from server.db.connection import DatabaseCore
+from server.db.migrations import DatabaseInitializer
 
 
 @pytest.fixture(scope="session", autouse=True)
 def setup_test_db():
     core = DatabaseInitializer()
-    core.init_master_db(DatabaseCore(settings.DB_NAME))
+    core.init_master_db(DatabaseCore(str(settings.db_path)))
     yield
 
-    if os.path.exists(settings.DB_NAME):
-       os.remove(settings.DB_NAME)
+    if os.path.exists(settings.db_path):
+       os.remove(settings.db_path)
 
 
 @pytest.fixture(scope="module")

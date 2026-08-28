@@ -1,6 +1,8 @@
-requests~=2.32.5
-bs4~=0.0.2
-beautifulsoup4~=4.15.0
+fastapi>=0.115.6
+pydantic>=2.10.6
+pydantic-settings>=2.7.1
+uvicorn[standard]~=0.34.0
 python-dotenv~=1.2.2
+requests~=2.32.5
+beautifulsoup4~=4.15.0
 PyQt6~=6.11.0
-PyQt6_sip~=13.11.1

@@ -1,13 +1,14 @@
 from fastapi import APIRouter, HTTPException, status, Header, Depends
-from db.repository import AuthManager, DatabaseCore
-from core.config import settings
-from schemas.user_schema import UserRegister, UserLogin, UserResponse, UserUpdate
+
+from server.db.connection import DatabaseCore
+from server.db.repository.auth_repository import AuthManager
+from server.core.config import settings
+from server.schemas.user_schema import UserRegister, UserLogin, UserResponse, UserUpdate
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
-# Залежність (Dependency), яка гарантує, що база створюється ТІЛЬКИ під час запиту
 def get_auth_manager() -> AuthManager:
-    core = DatabaseCore(settings.DB_NAME)
+    core = DatabaseCore(str(settings.db_path))
     return AuthManager(core)
 
 

@@ -79,9 +79,10 @@ def test_book_positioning_and_fetching(client, test_user):
     assert pos_resp.status_code == 200, f"Помилка позиціонування: {pos_resp.json()}"
     assert pos_resp.json()["status"] == "success"
 
-    get_shelf_books_resp = client.get(f"/books/shelf/{shelf_id}", headers=headers)
-    assert get_shelf_books_resp.status_code == 200
+    books_resp = client.get("/books/", headers=headers)
+    assert books_resp.status_code == 200
 
-    books_on_shelf = get_shelf_books_resp.json()
-    assert len(books_on_shelf) == 1
-    assert books_on_shelf[0]["id"] == book_id
+    books = books_resp.json()
+    book = next(book for book in books if book["id"] == book_id)
+
+    assert book["shelf_id"] == shelf_id

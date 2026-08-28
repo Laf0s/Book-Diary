@@ -1,11 +1,11 @@
 import requests
 import logging
 import json
-import uuid
 from bs4 import BeautifulSoup
-from services.api_base import BaseBookService
 from concurrent.futures import ThreadPoolExecutor
-from core.config import settings
+
+from server.services.api_base import BaseBookService
+from server.core.config import settings
 
 
 logger = logging.getLogger(__name__)
@@ -75,7 +75,7 @@ class KsdPageParser:
 
         return {
             "title": title,
-            "author": author,
+            "authors": author,
             "page_count": int(pages_txt) if pages_txt.isdigit() else 0,
             "published_year": year_txt[:4] if year_txt else "",
             "isbn": str(data.get("isbn") or cls.find_value_by_label(spec_container, "isbn")),
@@ -88,26 +88,36 @@ class KsdPageParser:
             "publisher": publisher,
             "author_info": author_info,
             "translators": cls.find_value_by_label(spec_container, "перекладачі"),
+            "format": "paperback"
         }
 
 
 class KsdBooksService(BaseBookService):
     def __init__(self):
-        self.base_url = settings.KSD_BASE_URL
+        self.base_url = settings.ksd_base_url
         self.headers = {
-            "User-Agent": settings.DEFAULT_USER_AGENT
+            "User-Agent": settings.default_user_agent
         }
 
     def _get_soup(self, url: str) -> BeautifulSoup | None:
         try:
-            response = requests.get(url, headers=self.headers, timeout=5)
+            response = requests.get(
+                url,
+                headers=self.headers,
+                timeout=settings.external_request_timeout,
+            )
             response.raise_for_status()
             return BeautifulSoup(response.text, 'html.parser')
         except requests.RequestException as e:
             logger.error(f"Помилка мережі для {url}: {e}")
             return None
 
-    def search_book(self, query: str, max_results: int = 5) -> list[dict]:
+    def search_book(self, query: str, max_results: int | None = None) -> list[dict]:
+        max_results = (
+            settings.search_max_results
+            if max_results is None
+            else max_results
+        )
         search_url = f"{self.base_url}/search/text={query}"
         soup = self._get_soup(search_url)
         if not soup: return []
@@ -130,8 +140,8 @@ class KsdBooksService(BaseBookService):
                 try:
                     details = KsdPageParser.extract_book_details(book_soup, self.base_url)
 
-                    details["id"] = str(uuid.uuid4())
                     details["info_link"] = link
+                    details["id"] = f"ksd:{details.get('google_id') or link}"
 
                     books.append(details)
                 except Exception as e:

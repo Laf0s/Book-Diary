@@ -1,7 +1,8 @@
 import requests
 import logging
-import uuid
-from services.api_base import BaseBookService
+
+from server.services.api_base import BaseBookService
+from server.core.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +27,7 @@ class GoogleBooksService(BaseBookService):
         publisher = v_info.get("publisher", "Невідоме видавництво")
 
         return {
-            "id": str(uuid.uuid4()),
+            "id": f"google:{item.get('id', '')}",
             "title": v_info.get("title", "Без назви"),
             "authors": ", ".join(v_info.get("authors", ["Невідомий автор"])),
             "page_count": v_info.get("pageCount", 0),
@@ -42,7 +43,8 @@ class GoogleBooksService(BaseBookService):
 
             "series": "",
             "author_info": "",
-            "translators": ""
+            "translators": "",
+            "format": "paperback"
         }
 
     def search_book(self, query: str, max_results: int = 5, lang_restrict: str = "uk") -> list[dict]:
@@ -56,7 +58,11 @@ class GoogleBooksService(BaseBookService):
             params["key"] = self.api_key
 
         try:
-            response = requests.get(self.BASE_URL, params=params, timeout=5)
+            response = requests.get(
+                self.BASE_URL,
+                params=params,
+                timeout=settings.external_request_timeout,
+            )
             response.raise_for_status()
             data = response.json()
 

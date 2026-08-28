@@ -1,9 +1,8 @@
 import sys
 import logging
-import os
-from dotenv import load_dotenv
+from views.gui import BookDiaryWindow
 from PyQt6.QtWidgets import QApplication
-from client.controllers.controller import AppController
+from controllers.controller import AppController
 
 
 def setup_logging():
@@ -17,17 +16,14 @@ def setup_logging():
     )
 
 def main():
-    load_dotenv()
-
     setup_logging()
     logger = logging.getLogger(__name__)
     logger.info("Запуск програми 'Щоденник Читача'...")
 
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
-    google_api_key = os.getenv("GOOGLE_BOOKS_API_KEY", "")
-
-    controller = AppController(google_api_key=google_api_key)
+    main_window = BookDiaryWindow()
+    controller = AppController(view_instance=main_window)
     controller.view.show()
 
     sys.exit(app.exec())
